@@ -377,21 +377,32 @@ const std::vector<Setting>& CuratedSettings() {
                             "Random - Vanilla shop items will be shuffled among different shops, and each "
                             "shop will contain a random number (1-7) of non-vanilla shop items.",
                  .tab = TAB_SHUFFLES, .section = "Shuffle Shops & Merchants" },
+        Setting{ .key = RSK_SHOPSANITY_COUNT, .label = "Shop Shuffle Count", .ui = Ui::Slider,
+                 .sliderMin = 0, .sliderMax = 7, .defaultValue = 4,
+                 .tooltip = "How many of each shop's 8 slots hold a shuffled item when Shop Shuffle is "
+                            "set to \"Specific Count\" (the rest keep their vanilla stock). Ignored for "
+                            "Off and Random.",
+                 .tab = TAB_SHUFFLES, .section = "Shuffle Shops & Merchants" },
         Setting{ .key = RSK_SHOPSANITY_PRICES, .label = "Shopsanity Prices", .ui = Ui::Combo,
                  .defaultValue = 0 /* Vanilla */, .tab = TAB_SHUFFLES,
                  .section = "Shuffle Shops & Merchants", .hidden = true },
 
         // -- Additional Items --
+        // Child's / Tycoon Wallet (F-046): both ADD an item to the pool (a Progressive Wallet, and
+        // for Tycoon a 999-cap tier), but the clean-room engine builds its pool from vanilla
+        // item->location mappings and has no item-pool INJECTION path (no location holds a Child /
+        // Tycoon Wallet). They can't be honored without divergence, so they are hidden (fixed off),
+        // like the F-044 Mask Quest "Shuffle" removal. Revisit if pool injection is added.
         Setting{ .key = RSK_SHUFFLE_CHILD_WALLET, .label = "Shuffle Child's Wallet", .ui = Ui::Checkbox,
                  .defaultValue = 0,
                  .tooltip = "Enabling this shuffles the Child's Wallet into the item pool.\n\n"
                             "You will not be able to carry any rupees until you find a wallet.",
-                 .tab = TAB_SHUFFLES, .section = "Additional Items" },
+                 .tab = TAB_SHUFFLES, .section = "Additional Items", .hidden = true },
         Setting{ .key = RSK_INCLUDE_TYCOON_WALLET, .label = "Include Tycoon Wallet", .ui = Ui::Checkbox,
                  .defaultValue = 0,
                  .tooltip = "Enabling this adds an extra Progressive Wallet to the pool and adds a new 999 "
                             "capacity tier after Giant's Wallet.",
-                 .tab = TAB_SHUFFLES, .section = "Additional Items" },
+                 .tab = TAB_SHUFFLES, .section = "Additional Items", .hidden = true },
         Setting{ .key = RSK_ENABLE_BOMBCHU_DROPS, .label = "Bombchu Drops", .ui = Ui::Checkbox,
                  .defaultValue = 1 /* On */,
                  .tooltip = "Once you obtain a Bombchu Bag, refills will sometimes replace Bomb drops that "

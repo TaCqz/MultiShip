@@ -20,8 +20,32 @@ struct PoolItemInternal { RandomizerGet item; int owner; };
 
 // FEAT-5 restricted placement. A dungeon item (key/map/compass/boss-key/reward) under a
 // non-anywhere mode may only be placed in locations of a given zone, in its own world.
-enum ZoneRule { ZR_NONE, ZR_OWN, ZR_ANY_DUNGEON, ZR_OVERWORLD, ZR_REWARD_LOC };
+// ZR_SONG_LOC (F-046) restricts a song to the song-teaching locations for the "Song Locations"
+// shuffle mode. Unlike the dungeon-zone rules it is CROSS-WORLD (a song may land at any world's
+// song location), so `allowed` special-cases it ahead of the own-world clause.
+enum ZoneRule { ZR_NONE, ZR_OWN, ZR_ANY_DUNGEON, ZR_OVERWORLD, ZR_REWARD_LOC, ZR_SONG_LOC };
 struct ItemRule { ZoneRule zr; uint8_t home; };  // home = the item's own DungeonZone
+
+// F-046 Pass 3: the shop slots selected for shuffling this Generate (shopsanity per-shop count).
+// Rebuilt from the seed + RSK_SHOPSANITY[_COUNT] at the start of each Fill::Generate (BuildShopSelection)
+// and read by IsShuffled(LC_SHOP). A slot NOT in this set keeps its vanilla buy-item (self-placed in
+// Generate so the client shows it as a normal shop item). Empty when shopsanity is Off.
+std::unordered_set<int> gShopShuffledSlots;
+
+// The five Frog Choir song-reward locations (F-046). They are LC_OTHER (so not pooled by
+// default) and hold junk purple rupees vanilla; the Frog Song Rupees setting pools them.
+bool IsFrogSongRupee(RandomizerCheck rc) {
+    switch (rc) {
+        case RC_ZR_FROGS_ZELDAS_LULLABY:
+        case RC_ZR_FROGS_EPONAS_SONG:
+        case RC_ZR_FROGS_SARIAS_SONG:
+        case RC_ZR_FROGS_SUNS_SONG:
+        case RC_ZR_FROGS_SONG_OF_TIME:
+            return true;
+        default:
+            return false;
+    }
+}
 
 // Whether a location is in the shuffled pool for the active settings. Default-on
 // categories are always shuffled; settings-controlled categories (currently GS tokens
@@ -34,25 +58,35 @@ bool IsShuffled(const LocMeta& L) {
     // category switch since LC_OTHER otherwise returns false.
     if (L.vanilla == RG_GERUDO_FORTRESS_SMALL_KEY)
         return ctx->GetOption(RSK_GERUDO_KEYS).Get() != RO_GERUDO_KEYS_VANILLA;
+    // Frog Choir song rewards (F-046): LC_OTHER junk, pooled only when the setting is on.
+    // Checked before the category switch since LC_OTHER otherwise returns false.
+    if (IsFrogSongRupee(L.rc))
+        return ctx->GetOption(RSK_SHUFFLE_FROG_SONG_RUPEES).Get() != 0;
     switch (L.category) {
         case LC_STANDARD:
-            // Three otherwise-standard locations are gated by item-specific toggles. With
+            // Four otherwise-standard locations are gated by item-specific toggles. With
             // the toggle off the vanilla item stays put (location not pooled); with it on
             // the location joins the pool like any other standard check. The vacated item
-            // is collected in-world during verify, so an Off seed stays beatable.
+            // is collected in-world during verify, so an Off seed stays beatable. (The Gerudo
+            // Membership Card lives at the combat-gated "Freed All Carpenters" location, which
+            // is categorized LC_STANDARD; without this gate it would always shuffle.)
             if (L.vanilla == RG_KOKIRI_SWORD) return ctx->GetOption(RSK_SHUFFLE_KOKIRI_SWORD).Get() != 0;
             if (L.vanilla == RG_MASTER_SWORD) return ctx->GetOption(RSK_SHUFFLE_MASTER_SWORD).Get() != 0;
             if (L.vanilla == RG_WEIRD_EGG)    return ctx->GetOption(RSK_SHUFFLE_WEIRD_EGG).Get() != 0;
+            if (L.vanilla == RG_GERUDO_MEMBERSHIP_CARD)
+                return ctx->GetOption(RSK_SHUFFLE_GERUDO_MEMBERSHIP_CARD).Get() != 0;
             return true;
         case LC_BOSS_HEART:
             // Boss-heart containers (and the Lens-of-Truth / Ice-Arrows checks grouped
             // here) have no toggle in the menu — always pooled, like LC_STANDARD.
             return true;
         case LC_SONG:
-            // Songs have Song-Locations / Dungeon-Rewards restricted-placement modes the
-            // clean-room fill can't model; it does a full (Anywhere) shuffle for any
-            // non-off mode (Generate normalizes the shipped value to Anywhere). Off keeps
-            // each song on its vanilla teaching location.
+            // Songs are pooled for any non-off mode. WHERE they may land is set by the song
+            // itemRule below: Song Locations restricts each song to a song-teaching location
+            // (cross-world) via ZR_SONG_LOC; Anywhere leaves them unrestricted (also cross-world,
+            // and lets song locations hold non-song items). Off keeps each song on its vanilla
+            // teaching location. (The unmodeled Dungeon Rewards mode is folded to Anywhere in
+            // Generate; the curated UI never offers it.)
             return ctx->GetOption(RSK_SHUFFLE_SONGS).Get() != RO_SONG_SHUFFLE_OFF;
         case LC_OCARINA:
             // On/off toggle: pools both ocarina locations (Saria's gift + Ocarina of Time).
@@ -73,10 +107,10 @@ bool IsShuffled(const LocMeta& L) {
             // All in Generate, so any non-off mode shuffles them all).
             return ctx->GetOption(RSK_SHUFFLE_SCRUBS).Get() != RO_SCRUBS_OFF;
         case LC_SHOP:
-            // Shopsanity pools every shop slot. The Specific-Count/Random sub-counts
-            // aren't modeled by the clean-room fill (it shuffles all 8 slots), so any
-            // non-off mode pools them all — Generate normalizes the shipped count to match.
-            return ctx->GetOption(RSK_SHOPSANITY).Get() != RO_SHOPSANITY_OFF;
+            // Shopsanity (F-046 Pass 3): only the per-shop selection built in Generate is pooled
+            // (Specific Count = N slots per shop, Random = a per-shop random 1-7). A non-selected
+            // slot keeps its vanilla buy-item (self-placed own-world in Generate). Off -> empty set.
+            return gShopShuffledSlots.count((int)L.rc) != 0;
         case LC_COW:
             // Cowsanity is a plain on/off toggle (0 = off); every cow is pooled when on.
             return ctx->GetOption(RSK_SHUFFLE_COWS).Get() != 0;
@@ -195,13 +229,9 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     // Scrubsanity IS supported: collapse One-Time -> All (the engine pools all scrubs).
     if (ctx->GetOption(RSK_SHUFFLE_SCRUBS).Get() != RO_SCRUBS_OFF)
         ctx->SetOption(RSK_SHUFFLE_SCRUBS, RO_SCRUBS_ALL);
-    // Shopsanity IS supported, but the engine shuffles every shop slot regardless of the
-    // Specific-Count/Random sub-count. Canonicalize any non-off mode to "all 8 slots" so
-    // the shipped settings describe the pool the client actually receives.
-    if (ctx->GetOption(RSK_SHOPSANITY).Get() != RO_SHOPSANITY_OFF) {
-        ctx->SetOption(RSK_SHOPSANITY, RO_SHOPSANITY_SPECIFIC_COUNT);
-        ctx->SetOption(RSK_SHOPSANITY_COUNT, RO_SHOPSANITY_COUNT_EIGHT_ITEMS);
-    }
+    // Shopsanity (F-046 Pass 3): the per-shop slot selection is resolved by BuildShopSelection()
+    // below (Specific Count = RSK_SHOPSANITY_COUNT slots/shop; Random = a per-shop random 1-7), so
+    // the mode + count ship verbatim (no fold). Prices stay vanilla (RSK_SHOPSANITY_PRICES fixed).
     // Fishsanity IS supported, but the engine pools every fish regardless of the
     // Loach/Pond/Overworld/Both sub-mode. Canonicalize any non-off mode to Both so the
     // shipped settings describe the pool the client receives.
@@ -216,11 +246,13 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     if (ctx->GetOption(RSK_SHUFFLE_FREESTANDING).Get() != RO_SHUFFLE_FREESTANDING_OFF)
         ctx->SetOption(RSK_SHUFFLE_FREESTANDING, RO_SHUFFLE_FREESTANDING_ALL);
     // Cowsanity + beehives are plain toggles — no sub-mode to normalize.
-    // Songs: the engine does a full (Anywhere) shuffle and can't restrict placement to
-    // song-teaching locations or dungeon rewards. Canonicalize any non-off mode to
-    // Anywhere so the shipped setting describes the pool the client receives (Off keeps
-    // songs vanilla and is already faithful).
-    if (ctx->GetOption(RSK_SHUFFLE_SONGS).Get() != RO_SONG_SHUFFLE_OFF)
+    // Songs (F-046): Off keeps songs at their vanilla teaching locations. Song Locations shuffles
+    // all songs among all song-teaching locations, cross-world (the ZR_SONG_LOC rule below); Anywhere
+    // lets songs land at any shuffled location cross-world (and song locations hold other items).
+    // Both supported modes need no normalization (the value already matches the pool). The
+    // Dungeon-Rewards mode (songs on boss blue-warps) is not modeled and not offered by the curated
+    // UI; fold it to Anywhere so a hand-crafted preset can't ship a value placement doesn't honor.
+    if (ctx->GetOption(RSK_SHUFFLE_SONGS).Get() == RO_SONG_SHUFFLE_DUNGEON_REWARDS)
         ctx->SetOption(RSK_SHUFFLE_SONGS, RO_SONG_SHUFFLE_ANYWHERE);
     // Ocarina / adult-trade / weird-egg / kokiri-sword / master-sword are plain on/off
     // toggles now read directly in IsShuffled — the shipped value already matches the
@@ -298,6 +330,37 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     worlds.push_back(logic);
     for (int w = 1; w < numWorlds; ++w) worlds.push_back(NewWorldLogic());
 
+    // F-046 Pass 3: resolve shopsanity into a concrete per-shop slot selection BEFORE the location
+    // split below (IsShuffled(LC_SHOP) reads gShopShuffledSlots). Deterministic from the seed
+    // (independent of the per-attempt fill RNG). The 8 shops each have 8 slots, contiguous in
+    // kLocations order; Specific Count shuffles RSK_SHOPSANITY_COUNT of them per shop, Random a
+    // per-shop random 1-7. Non-selected slots keep their vanilla buy-item (self-placed after the
+    // fill, so the client shows them as normal shop items). shopSlotsAll drives that self-placement.
+    std::vector<RandomizerCheck> shopSlotsAll;
+    for (int i = 0; i < kLocationCount; ++i)
+        if (kLocations[i].category == LC_SHOP && kLocations[i].vanilla != RG_NONE)
+            shopSlotsAll.push_back(kLocations[i].rc);
+    gShopShuffledSlots.clear();
+    {
+        uint8_t shopMode = ctx->GetOption(RSK_SHOPSANITY).Get();
+        if (shopMode != RO_SHOPSANITY_OFF) {
+            constexpr int kSlotsPerShop = 8;
+            std::mt19937_64 shopRng(seed ^ 0x5405A1E7C0FFEE11ULL);  // distinct salt, seed-derived
+            int specificCount = (int)ctx->GetOption(RSK_SHOPSANITY_COUNT).Get();  // enum value == the count
+            if (specificCount < 0) specificCount = 0;
+            if (specificCount > kSlotsPerShop) specificCount = kSlotsPerShop;
+            for (size_t base = 0; base + kSlotsPerShop <= shopSlotsAll.size(); base += kSlotsPerShop) {
+                int n = (shopMode == RO_SHOPSANITY_RANDOM)
+                            ? (int)(shopRng() % (uint64_t)(kSlotsPerShop - 1)) + 1  // 1..7 per shop
+                            : specificCount;
+                std::vector<RandomizerCheck> slots(shopSlotsAll.begin() + base,
+                                                   shopSlotsAll.begin() + base + kSlotsPerShop);
+                std::shuffle(slots.begin(), slots.end(), shopRng);
+                for (int k = 0; k < n && k < kSlotsPerShop; ++k) gShopShuffledSlots.insert((int)slots[k]);
+            }
+        }
+    }
+
     // Location data.
     std::vector<RandomizerCheck> shuffledLocs, nonShuffledLocs;
     std::unordered_map<int, RandomizerGet> vanillaOf;
@@ -317,12 +380,14 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     // chest it vacates is a normal shuffled location that can receive anything.
     std::vector<uint8_t> locZone(RCM, (uint8_t)DZ_OVERWORLD);
     std::unordered_set<int> rewardLocSet;
+    std::unordered_set<int> songLocSet;  // F-046: the song-teaching locations (ZR_SONG_LOC sink)
     for (int i = 0; i < kLocationCount; ++i) {
         const auto& L = kLocations[i];
         if ((int)L.rc < RCM) locZone[(int)L.rc] = L.zone;
         // RC_GANON (vanilla Triforce) is not a reward sink — exclude it so End-of-Dungeons rewards
         // only ever land at the 8 boss blue-warps + Rauru's Chamber of Sages (9 locs, 9 rewards).
         if (L.category == LC_DUNGEON_REWARD && L.vanilla != RG_TRIFORCE) rewardLocSet.insert((int)L.rc);
+        if (L.category == LC_SONG) songLocSet.insert((int)L.rc);
     }
     auto dlocRule = [](uint8_t m) -> ZoneRule {
         switch (m) {
@@ -358,12 +423,19 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
             default:                         return ZR_NONE;  // Anywhere
         }
     };
+    // Songs (F-046): Song Locations restricts each song to a song-teaching location; Anywhere
+    // (and Off, which isn't pooled) leaves it unrestricted. ZR_SONG_LOC is CROSS-WORLD (see
+    // `allowed`), so all songs from both worlds shuffle among all song locations from both worlds.
+    auto songRule = [](uint8_t m) -> ZoneRule {
+        return m == RO_SONG_SHUFFLE_SONG_LOCATIONS ? ZR_SONG_LOC : ZR_NONE;
+    };
     uint8_t mKeys   = ctx->GetOption(RSK_KEYSANITY).Get();
     uint8_t mBoss   = ctx->GetOption(RSK_BOSS_KEYSANITY).Get();
     uint8_t mMC     = ctx->GetOption(RSK_SHUFFLE_MAPANDCOMPASS).Get();
     uint8_t mGBK    = ctx->GetOption(RSK_GANONS_BOSS_KEY).Get();
     uint8_t mRew    = ctx->GetOption(RSK_SHUFFLE_DUNGEON_REWARDS).Get();
     uint8_t mGerudo = ctx->GetOption(RSK_GERUDO_KEYS).Get();
+    uint8_t mSongs  = ctx->GetOption(RSK_SHUFFLE_SONGS).Get();
     // Items granted from the start (Start-With modes). They are removed from the pool (their
     // vacated location is filled 1:1 with junk) and collected into every world's permanent
     // inventory so the fill's reachability assumes them; the value ships as Start-With so the
@@ -382,10 +454,21 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
             case LC_MAP: case LC_COMPASS: isStartWith = (mMC   == RO_DUNGEON_ITEM_LOC_STARTWITH); zr = dlocRule(mMC);   break;
             case LC_GANON_BOSS_KEY:       isStartWith = (mGBK  == RO_GANON_BOSS_KEY_STARTWITH);    zr = gbkRule(mGBK);   break;
             case LC_DUNGEON_REWARD:       zr = rewardRule(mRew); break;
+            case LC_SONG:                 zr = songRule(mSongs); break;
             default: continue;
         }
         if (isStartWith)         startWith.insert((int)L.vanilla);
         else if (zr != ZR_NONE)  itemRule[(int)L.vanilla] = { zr, L.zone };
+    }
+
+    // Skip Child Zelda grants Zelda's Letter at save init (the SoH client applies it from
+    // RSK_SKIP_CHILD_ZELDA), so it must NOT also be shuffled into the pool — otherwise the letter is
+    // double-sourced (granted at start AND placed at a location, as a playtest seed showed). Treat it
+    // as a start-with item: collected into every world for logic (its Kakariko-gate access holds from
+    // the start) and its vanilla slot filled with junk. RC_HC_ZELDAS_LETTER itself stays shuffled and
+    // holds a pooled item, auto-collected at start via root.cpp's Skip-Child-Zelda root access.
+    if (ctx->GetOption(RSK_SKIP_CHILD_ZELDA).Get() != 0) {
+        startWith.insert((int)RG_ZELDAS_LETTER);
     }
 
     // Key Rings (F-045). A key-ring replaces a dungeon's individual small keys with a single
@@ -457,7 +540,14 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     };
     auto allowed = [&](int w, RandomizerCheck rc, const ItemRule* ir, int owner) -> bool {
         if (!ir) return true;            // unrestricted (free item, or Anywhere mode)
-        if (w != owner) return false;    // restricted items stay in their own world
+        // Songs (Song Locations mode) are location-restricted but CROSS-WORLD: any world's song may
+        // land at any world's song-teaching location (Zelda's Lullaby where Epona's Song is taught;
+        // P1's Saria's Song at P2's Serenade location). Checked BEFORE the own-world clause the
+        // dungeon-zone rules use. All songs are advancement + ranked first in `tightness`, so they
+        // claim every song location before anything else can — giving a songs<->song-locations
+        // bijection (song locations only ever hold songs; songs only ever land at song locations).
+        if (ir->zr == ZR_SONG_LOC) return songLocSet.count((int)rc) != 0;
+        if (w != owner) return false;    // dungeon/reward rules keep their item in its own world
         uint8_t z = locZone[(int)rc];
         switch (ir->zr) {
             case ZR_OWN:         return z == ir->home;
@@ -480,6 +570,33 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
         const auto& opts = ctx->GetAllOptions();
         res.settings.assign(opts.begin(), opts.end());
     }
+
+    // F-046 Pass 3: assign a deterministic price to every shuffled shop slot BEFORE the fill
+    // runs, so the affordability gate (a shop rule's GetCheckPrice() <= GetWalletCapacity())
+    // shapes placement — progression can't land behind a price no reachable wallet can afford.
+    // Price is derived from a PER-CHECK seeded RNG, so it's independent of the slot set's
+    // (unordered) iteration order and stable across runs/platforms. Weighted toward affordable,
+    // multiples of 5, mirroring OoTR-style shopsanity: most on the base/adult wallet, a minority
+    // needing the giant wallet. Captured into res.shopPrices to ship to the client (which shows +
+    // charges the same cost). Empty when shopsanity is Off (gShopShuffledSlots empty).
+    ResetShopPrices();
+    res.shopPrices.clear();
+    {
+        std::vector<int> pricedSlots(gShopShuffledSlots.begin(), gShopShuffledSlots.end());
+        std::sort(pricedSlots.begin(), pricedSlots.end());  // deterministic ship order
+        for (int check : pricedSlots) {
+            std::mt19937_64 pr(seed ^ 0x9E3779B97F4A7C15ULL ^ ((uint64_t)(uint32_t)check * 0x100000001B3ULL));
+            uint64_t tier = pr() % 100;
+            int units;  // final price = units * 5
+            if (tier < 50)      units = (int)(pr() % 20);       // 0..95    (base wallet, 99)
+            else if (tier < 85) units = 20 + (int)(pr() % 21);  // 100..200 (adult wallet, 200)
+            else                units = 41 + (int)(pr() % 20);  // 205..300 (giant wallet, 500)
+            uint16_t price = (uint16_t)(units * 5);
+            SetShopPrice(check, price);
+            res.shopPrices.push_back({ (uint16_t)check, price });
+        }
+    }
+
     constexpr int kMaxAttempts = 40;
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
         char stage[96];
@@ -545,6 +662,10 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
             if (!ir) return 5;
             switch (ir->zr) {
                 case ZR_REWARD_LOC:  return isStone(rg) ? 0 : 1;  // stones before medallions
+                // Songs fill their own scarce, exactly-sized zone (all songs into all song
+                // locations, cross-world — 24 into 24 for two worlds) that unrestricted items also
+                // compete for, so place them first to guarantee the bijection.
+                case ZR_SONG_LOC:    return 1;
                 case ZR_OWN:         return 2;
                 case ZR_ANY_DUNGEON: return 3;
                 case ZR_OVERWORLD:   return 4;
@@ -677,8 +798,15 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
             break;
         }
     }
+    // F-046 Pass 3: the NON-selected shop slots are self-placed with their vanilla buy-item in
+    // Generator (AFTER the ice-trap step, so vanilla shop stock is never turned into a trap — a
+    // SELECTED slot's pooled junk still can be, which is intended shopsanity behavior).
     report(0.98f, "Finalizing...");
     return res;
+}
+
+std::vector<int> ShopShuffledSlotsForTest() {
+    return std::vector<int>(gShopShuffledSlots.begin(), gShopShuffledSlots.end());
 }
 
 } // namespace Fill

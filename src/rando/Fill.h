@@ -5,6 +5,7 @@
 #include "randomizerEnums.h"
 #include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace Fill {
@@ -26,6 +27,11 @@ struct Result {
     int attempts = 0;            // fill attempts taken (retries on stranded progression)
     uint64_t seed = 0;
     std::vector<uint8_t> settings; // per-RSK option values generation ran under (RSK_MAX entries)
+    // F-046 Pass 3 shopsanity: (RandomizerCheck, price) for every shuffled shop slot the
+    // fill ran under. Prices are per-check (world-agnostic) and drive the affordability
+    // gate; shipped in the seed so the client shows + charges the same cost. Empty when
+    // shopsanity is Off.
+    std::vector<std::pair<uint16_t, uint16_t>> shopPrices;
 };
 
 // Optional progress reporting. Called from the same thread as Generate(), with a
@@ -45,5 +51,10 @@ struct SettingOverride {
 Result Generate(uint64_t seed, int numWorlds = 2,
                 const std::vector<SettingOverride>& settingOverrides = {},
                 const ProgressFn& progress = nullptr);
+
+// Test-only: the shop slots (RandomizerCheck values) selected for shuffling by the LAST Generate
+// call (F-046 Pass 3 shopsanity per-shop count). Empty when shopsanity was Off. Production never
+// calls this; smoke_shops uses it to assert the exact per-shop selection.
+std::vector<int> ShopShuffledSlotsForTest();
 
 } // namespace Fill

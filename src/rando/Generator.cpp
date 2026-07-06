@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Generator {
@@ -110,6 +111,38 @@ std::vector<uint16_t> gHonoredSettings = {
     // suppresses the vanilla boss/Rauru reward give and delivers the placed reward via the F-040
     // flag-collection flow at each blue warp / the first adult transition.
     (uint16_t)RSK_SHUFFLE_DUNGEON_REWARDS,
+    // F-046 Pass 1 — Tab 3 "Shuffle Items". Each is honored end-to-end: the restored engine pools
+    // the matching locations in Fill.cpp::IsShuffled — the sword / weird-egg / ocarina / adult-trade
+    // toggles, the Gerudo Membership Card gate, the Frog Song Rupees (five LC_OTHER junk locations),
+    // and song shuffle (Song Locations shuffles all songs among all song-teaching locations
+    // CROSS-WORLD, a bijection, via the new ZR_SONG_LOC rule; Anywhere is a free cross-world shuffle
+    // that also lets song locations hold other items). The SoH client delivers each placed item
+    // through the F-040 flow and suppresses the vanilla NPC / song give. NOT here: Bombchu Drops
+    // is a pure client gameplay toggle (no placement effect, shipped verbatim), and the two wallet
+    // shuffles need item-pool injection the engine has no path for (they are hidden in the curated UI).
+    (uint16_t)RSK_SHUFFLE_SONGS,
+    (uint16_t)RSK_SHUFFLE_KOKIRI_SWORD,
+    (uint16_t)RSK_SHUFFLE_MASTER_SWORD,
+    (uint16_t)RSK_SHUFFLE_OCARINA,
+    (uint16_t)RSK_SHUFFLE_WEIRD_EGG,
+    (uint16_t)RSK_SHUFFLE_GERUDO_MEMBERSHIP_CARD,
+    (uint16_t)RSK_SHUFFLE_FROG_SONG_RUPEES,
+    (uint16_t)RSK_SHUFFLE_ADULT_TRADE,
+    // F-046 Pass 2 — Token Shuffle (tokensanity). Fill.cpp::IsShuffled already pools GS tokens per
+    // mode (Dungeons = dungeon GS, Overworld = overworld GS, All = every GS) via each location's
+    // `dungeon` flag; no normalization is needed (the value ships per-mode verbatim). The SoH client
+    // suppresses the vanilla token-count give (VB_GIVE_ITEM_SKULL_TOKEN) when tokensanity is on and
+    // delivers each placed item through the F-040 flag flow — activating the GS cross-world routing
+    // deferred in F-040 and the over-head token animation staged (inert) in F-041.
+    (uint16_t)RSK_SHUFFLE_TOKENS,
+    // F-046 Pass 3 — Shop Shuffle (shopsanity). Fill.cpp's BuildShopSelection resolves a per-shop
+    // slot selection (Specific Count = RSK_SHOPSANITY_COUNT slots/shop; Random = a per-shop random
+    // 1-7); the selected slots are pooled (cross-world) and the rest keep their vanilla buy-item
+    // (self-placed own-world). Prices stay Vanilla (RSK_SHOPSANITY_PRICES fixed, hidden). The SoH
+    // client honors shopsanity in the shop actors (En_Ossan / EnGirlA) exactly like rando + shows an
+    // owner label on foreign slots; delivery on purchase rides the F-040 flag flow.
+    (uint16_t)RSK_SHOPSANITY,
+    (uint16_t)RSK_SHOPSANITY_COUNT,
 };
 
 } // namespace
@@ -185,6 +218,12 @@ Output Generate(const Options& opts, const ProgressFn& progress) {
     for (const auto& p : r.placements)
         sd.placements.push_back({ p.loc, p.locWorld, p.item, p.itemWorld });
 
+    // F-046 Pass 3: ship the shuffled shop slots' prices (empty when shopsanity is off) so the
+    // client shows + charges the exact cost the affordability logic generated under.
+    sd.shopPrices.reserve(r.shopPrices.size());
+    for (const auto& sp : r.shopPrices)
+        sd.shopPrices.push_back({ sp.first, sp.second });
+
     // 4. Season leftover junk with a fixed number of ice traps. We only ever rewrite
     //    JUNK placements (never progression, never an existing ice trap), so beatability
     //    is preserved. Selection is deterministic: collect junk slots in placement
@@ -234,6 +273,26 @@ Output Generate(const Options& opts, const ProgressFn& progress) {
             RandomizerGet reward = (RandomizerGet)(rewardBase + (int)(h % (uint64_t)rewardCount));
             // { loc, locWorld, item, ownerWorld } — owned + granted locally by world w's player.
             sd.placements.push_back({ RC_LINKS_POCKET, w, reward, w });
+        }
+    }
+
+    // 6. Shopsanity self-placement (F-046 Pass 3). Fill placed only the SELECTED shop slots (a
+    //    shuffled item, which the ice-trap step above may have turned into a shopsanity ice trap).
+    //    Every OTHER shop slot needs an explicit placement of its OWN vanilla buy-item (own-world),
+    //    done HERE — after ice traps — so vanilla shop stock is never trapped. The SoH client maps a
+    //    placed RG_BUY_* back to its vanilla shop param, rendering it as a normal shop item; a slot
+    //    with no placement would render broken. Own-world + junk: no beatability / cross-world change.
+    if (ctx->GetOption(RSK_SHOPSANITY).Get() != RO_SHOPSANITY_OFF) {
+        const long long span = (long long)RC_MAX;
+        std::unordered_set<long long> placedKey;
+        for (const auto& p : sd.placements)
+            placedKey.insert((long long)p.locWorld * span + (long long)p.loc);
+        for (int i = 0; i < kLocationCount; ++i) {
+            const auto& L = kLocations[i];
+            if (L.category != LC_SHOP || L.vanilla == RG_NONE) continue;
+            for (int w = 0; w < numWorlds; ++w)
+                if (!placedKey.count((long long)w * span + (long long)L.rc))
+                    sd.placements.push_back({ L.rc, w, L.vanilla, w });  // un-shuffled slot -> vanilla
         }
     }
 

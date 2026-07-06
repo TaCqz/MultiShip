@@ -121,6 +121,13 @@ Region* RegionTable(RandomizerRegion key);
 // --- free helpers used inside rule conditions (defined in location_access.cpp) ---
 uint16_t GetCheckPrice(RandomizerCheck check = RC_UNKNOWN_CHECK);
 uint16_t GetWalletCapacity();
+
+// Shopsanity price table management (defined in RegionGraph.cpp). Fill populates the
+// table before reachability runs; Search sets the current check so a bare
+// GetCheckPrice() resolves to the slot under evaluation.
+void ResetShopPrices();
+void SetShopPrice(int check, uint16_t price);
+void SetCurrentCheckForPrice(int check);
 bool AnyAgeTime(ConditionFn condition);
 bool CanPlantBean(RandomizerRegion region, RandomizerGet bean);
 bool BothAges(RandomizerRegion region);

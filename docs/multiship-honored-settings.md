@@ -84,6 +84,18 @@ The allowlist is no longer empty. As of the per-setting phase it holds:
 - **F-045 — Tab 2 Dungeon Items + Key Rings + Dungeon Rewards (8):** `RSK_SHUFFLE_MAPANDCOMPASS`,
   `RSK_KEYSANITY`, `RSK_BOSS_KEYSANITY`, `RSK_GANONS_BOSS_KEY`, `RSK_GERUDO_KEYS`,
   `RSK_KEYRINGS` (+ `RSK_KEYRINGS_RANDOM_COUNT`), `RSK_SHUFFLE_DUNGEON_REWARDS`.
+- **F-046 Pass 1 — Tab 3 "Shuffle Items" (8):** `RSK_SHUFFLE_SONGS`, `RSK_SHUFFLE_KOKIRI_SWORD`,
+  `RSK_SHUFFLE_MASTER_SWORD`, `RSK_SHUFFLE_OCARINA`, `RSK_SHUFFLE_WEIRD_EGG`,
+  `RSK_SHUFFLE_GERUDO_MEMBERSHIP_CARD`, `RSK_SHUFFLE_FROG_SONG_RUPEES`, `RSK_SHUFFLE_ADULT_TRADE`.
+  (Not honored: `RSK_ENABLE_BOMBCHU_DROPS` — a client-only gameplay toggle with no placement
+  effect, shipped verbatim; `RSK_SHUFFLE_CHILD_WALLET` / `RSK_INCLUDE_TYCOON_WALLET` — hidden in
+  the curated UI, they need item-pool injection the engine has no path for.)
+- **F-046 Pass 2 — Tab 3 Token Shuffle (1):** `RSK_SHUFFLE_TOKENS` (Off / Dungeons / Overworld /
+  All).
+- **F-046 Pass 3 — Tab 3 Shop Shuffle (2):** `RSK_SHOPSANITY` (Off / Specific Count / Random) +
+  `RSK_SHOPSANITY_COUNT` (0-7, the Specific-Count per-shop slot count). Shuffled slots get
+  **randomized prices** with real affordability logic (Bug-3 fix); `RSK_SHOPSANITY_PRICES` itself
+  stays fixed + hidden (the engine generates its own price table, it doesn't read that setting).
 
 F-045 notes (placement modes + the new pool work):
 
@@ -126,6 +138,80 @@ F-045 notes (placement modes + the new pool work):
     otherwise a medallion could steal a child loc and strand a stone behind an adult dungeon,
     leaning on the 40-attempt retry to recover (measured pre-fix: ~37/40 attempts, occasionally
     exhausting into a LOCKED seed). Guarded by `smoke_dot_closed_rewards`.
+
+F-046 Pass 1 notes (Tab 3 "Shuffle Items"):
+
+- **Item toggles** (Kokiri Sword, Master Sword, Weird Egg, Ocarina, Adult Trade) were already
+  modelled by `Fill::IsShuffled` — each pools its location(s) when the toggle is on. F-046 just
+  adds the keys to the allowlist + the effective write-back. The SoH client suppresses each
+  vanilla NPC/event give (`MultiShipIsShuffleItemVB` in `hook_handlers.cpp`, gated per setting) so
+  the placed item — delivered via the F-040 flag/RC-queue flow — isn't doubled.
+- **Gerudo Membership Card** lives at `RC_TH_FREED_CARPENTERS`, categorized `LC_STANDARD`, so it
+  was **always shuffled** regardless of its setting (a latent bug). `Fill::IsShuffled` now gates it
+  on `RSK_SHUFFLE_GERUDO_MEMBERSHIP_CARD` like the sword/egg toggles.
+- **Frog Song Rupees** are five `LC_OTHER` junk locations (`RC_ZR_FROGS_*`, purple rupees) that
+  were never pooled; `Fill::IsShuffled` now pools them when `RSK_SHUFFLE_FROG_SONG_RUPEES` is on
+  (special-cased by RC, like the Gerudo Fortress keys).
+- **Songs** now honor **two distinct modes** (the engine previously folded any non-off mode to
+  Anywhere). **Song Locations** shuffles all songs among all song-teaching locations **cross-world**
+  as a **bijection** (every song at a song loc, every song loc holds a song — e.g. P1's Saria's Song
+  at P2's Serenade location) via the new `ZR_SONG_LOC` rule: `allowed` special-cases it ahead of the
+  own-world clause the dungeon-zone rules use, and because all songs are advancement + ranked first
+  in `tightness` (24 songs → 24 song locs for two worlds, exactly-filling) they claim every song loc
+  before anything else can. **Anywhere** is a free cross-world shuffle that also lets song locations
+  hold non-song items. The unmodelled **Dungeon Rewards** mode (not offered by the UI) folds to
+  Anywhere. The SoH client needs no song-specific multiworld code — delivery + cross-world routing
+  ride the F-040 flow; it only suppresses the vanilla song give at the single `VB_GIVE_ITEM_SONG`
+  chokepoint (in the TimeSavers hook) when songs are shuffled.
+- **Master Sword × adult start** (client): with the sword shuffled, an adult start does NOT get
+  the Master Sword for free — the item placed at `RC_TOT_MASTER_SWORD` is granted (if ours) or
+  routed (if foreign) by an owner-aware start auto-collect (`MultiShip_AutoCollectStartCheck`).
+  The same mechanism handles **Skip Child Zelda × song shuffle** (the skipped `RC_SONG_FROM_IMPA`).
+- **Bombchu Drops** and the two **wallet** toggles have no placement effect (see the honored list
+  above): Bombchu is a client drop-table toggle read from the synced setting; the wallets are
+  hidden pending engine pool injection.
+
+F-046 Pass 2 notes (Token Shuffle):
+
+- **Engine** was already complete — `Fill::IsShuffled`'s `LC_SKULL_TOKEN` case pools GS tokens per
+  mode from each location's `dungeon` flag (Dungeons = the 44 dungeon GS, Overworld = the 56
+  overworld GS, All = every one). No normalization (the value ships per-mode). Pass 2 = allowlist +
+  the `smoke_tokens` regression (Off pools none, the modes partition 100 GS, All == 200 for two
+  worlds, cross-world, beatable, deterministic).
+- **Client** is minimal because the collect + deliver + count + animation infrastructure already
+  exists. A GS token's `gsTokens++` lives *inside* `Item_Give(ITEM_SKULL_TOKEN)` (z_parameter.c),
+  which `VB_GIVE_ITEM_SKULL_TOKEN` gates; the token actor sets the GS flag *unconditionally*, which
+  drives `RandomizerOnFlagSetHandler` → RC-queue → the placed item (owner-aware via F-040). So the
+  ONLY new client code is (a) adding `VB_GIVE_ITEM_SKULL_TOKEN` to `MultiShipIsShuffleItemVB` (gated
+  on tokensanity ≠ Off) to suppress the vanilla token give — which is exactly what prevents the
+  double-count — and (b) copying `RSK_SHUFFLE_TOKENS` into the Context (so that VB and the flag
+  handler's tokensanity-off early-return read the synced value). The F-041 over-head animation (own
+  token silent, foreign token animates) and the F-040 cross-world routing then activate for free.
+
+F-046 Pass 3 notes (Shop Shuffle / shopsanity, per-shop count):
+
+- **Per-shop selection (engine).** `Fill::BuildShopSelection` resolves shopsanity into a concrete
+  set of shuffled slots BEFORE the location split (the 8 shops each have 8 slots, contiguous in
+  `kLocations`): **Specific Count** picks `RSK_SHOPSANITY_COUNT` slots per shop, **Random** a
+  per-shop random 1-7, deterministically from the seed. `IsShuffled(LC_SHOP)` reads that set, so
+  only the selected slots are pooled (cross-world). Off selects nothing.
+- **Vanilla self-placement.** A non-selected slot must still have a placement or the client renders
+  it broken, so `Generator::Generate` self-places each un-selected shop slot with its OWN vanilla
+  buy-item (own-world) — done AFTER the ice-trap step, so vanilla shop stock is never turned into a
+  trap (a SELECTED slot's pooled junk still can be, which is intended shopsanity behavior). The SoH
+  client maps a placed `RG_BUY_*` back to its vanilla shop param (`randomizerGetToEnGirlShopItem`),
+  showing it as normal stock. So every shop slot ends up placed (all 8 per shop, both worlds).
+- **Prices** stay Vanilla (`RSK_SHOPSANITY_PRICES` fixed + hidden); the engine models no shop
+  affordability (`GetCheckPrice` = 0), so a progression item behind a shop purchase is assumed free
+  in logic — the standard shopsanity caveat, unchanged here.
+- **Client** treats a MultiShip game as randomizer FOR SHOP LOGIC ONLY when shopsanity is on, via a
+  `SHOP_RANDO` macro (`z_en_girla.c` + `z_en_ossan.c`) that replaces the shop-shuffle `IS_RANDO`
+  gates (slot setup, init, draw, price, sell, tunic child-buy). Off keeps MultiShip shops fully
+  vanilla. The shop item NAME + a foreign-owner label come from `BuildMerchantMessage` (its
+  `RegisterShipInitFunc("IS_RANDO")` runs for MultiShip because `ShipInit::Init("IS_RANDO")` is
+  called unconditionally at OnLoadGame; the hook then fires on the synced `RSK_SHOPSANITY`).
+  Purchase delivery rides the F-040 flag flow (the buy sets the shop `RAND_INF`, which queues the
+  placed item — own delivered, foreign routed). Guarded by `smoke_shops`.
 
 F-044 notes (the write-back + normalization details that matter):
 

@@ -103,6 +103,21 @@ int main() {
     std::printf("  %zu placements, beatable=%d\n", sczOut.seed.placements.size(), (int)sczOut.beatable);
     check(sczOut.beatable, "Skip Child Zelda = On is jointly beatable");
     check(shipped(sczOut.seed, RSK_SKIP_CHILD_ZELDA) == kOn, "shipped Skip Child Zelda = On");
+    // Zelda's Letter is granted at save init (the client applies it) with Skip Child Zelda, so it must
+    // NOT also be shuffled into the pool — otherwise it is double-sourced. It stays pooled when off.
+    auto countItem = [](const SeedFile::SeedData& sd, RandomizerGet rg) {
+        int n = 0;
+        for (const auto& p : sd.placements)
+            if (p.item == rg) ++n;
+        return n;
+    };
+    check(countItem(sczOut.seed, RG_ZELDAS_LETTER) == 0,
+          "Skip Child Zelda excludes Zelda's Letter from the pool (start-with)");
+    Generator::Options noScz = baseOpts();
+    noScz.settings = { { (uint16_t)RSK_SKIP_CHILD_ZELDA, kOff } };
+    Generator::Output noSczOut = Generator::Generate(noScz);
+    check(countItem(noSczOut.seed, RG_ZELDAS_LETTER) >= 1,
+          "without Skip Child Zelda, Zelda's Letter stays a normal pooled item");
 
     // --- 3. Mask Quest Completed beatable; Shuffle folds to Vanilla ----------------------
     Generator::Options maskC = baseOpts();

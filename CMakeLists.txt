@@ -170,6 +170,29 @@ add_executable(MultiShipDotClosedRewardsSmoke src/rando/_test/smoke_dot_closed_r
 target_link_libraries(MultiShipDotClosedRewardsSmoke PRIVATE multiship_rando)
 add_test(NAME dot_closed_rewards_smoke COMMAND MultiShipDotClosedRewardsSmoke)
 
+# F-046 Pass 1 smoke test: Tab 3 "Shuffle Items". Each item toggle On pools its vanilla location
+# and ships its value (Off leaves it unpooled); the Gerudo Membership Card is no longer always
+# shuffled (bug fix); songs honor Song Locations (ZR_SONG_LOC, own-world) vs Anywhere (cross-world)
+# as distinct, stable modes; all modes + everything-on stay jointly beatable and deterministic.
+add_executable(MultiShipShuffleItemsSmoke src/rando/_test/smoke_shuffle_items.cpp)
+target_link_libraries(MultiShipShuffleItemsSmoke PRIVATE multiship_rando)
+add_test(NAME shuffle_items_smoke COMMAND MultiShipShuffleItemsSmoke)
+
+# F-046 Pass 2 smoke test: Token Shuffle (tokensanity). Off pools no GS token; Dungeons / Overworld
+# partition the 100 GS tokens by their `dungeon` flag and All pools every one (2 worlds -> 200);
+# tokens shuffle cross-world, ship per-mode, and stay jointly beatable + deterministic.
+add_executable(MultiShipTokensSmoke src/rando/_test/smoke_tokens.cpp)
+target_link_libraries(MultiShipTokensSmoke PRIVATE multiship_rando)
+add_test(NAME tokens_smoke COMMAND MultiShipTokensSmoke)
+
+# F-046 Pass 3 smoke test: Shop Shuffle (shopsanity) per-shop count. Off pools nothing; Specific
+# Count N selects N of each shop's 8 slots (N*8 total) with the rest self-placing their vanilla
+# buy-item so every slot is placed; Random selects a per-shop 1-7; selected slots go cross-world;
+# beatable + per-mode shipped + deterministic.
+add_executable(MultiShipShopsSmoke src/rando/_test/smoke_shops.cpp)
+target_link_libraries(MultiShipShopsSmoke PRIVATE multiship_rando)
+add_test(NAME shops_smoke COMMAND MultiShipShopsSmoke)
+
 # ------------------------------------------------------------------------------
 # Desktop GUI server (optional) — Dear ImGui (pinned) + SDL2 / SDL_Renderer
 # backends, built as a static lib. Skipped entirely when MULTISHIP_BUILD_GUI=OFF,

@@ -6,8 +6,13 @@ the matching request + deserializer against.
 
 Scope of Part A: **transport + world lock only.** No generator changes, no `.multiship`
 format change. The bytes shipped over the wire are produced by the SAME serializer that
-writes the `.multiship` file (`SeedFile::SerializeToBytes`, sharing `SerializeV3` with
+writes the `.multiship` file (`SeedFile::SerializeToBytes`, sharing `SerializeSeed` with
 `WriteMultiship`), so **file == wire, byte for byte**.
+
+> **Schema version note.** The current schema is **v4** (F-046 Pass 3 added a shopsanity
+> shop-price table). This doc describes v4; the v3 layout it grew from is unchanged except
+> for the trailing price block. The client accepts v3 (empty price table) and v4; the wire
+> only ever emits the current version.
 
 ## Transport (unchanged)
 
@@ -53,16 +58,16 @@ world. It does **not** lock anything and does **not** carry the placements/setti
 ```json
 {
   "type": "multiworld_seed",
-  "version": 3,
+  "version": 4,
   "worldId": 0,
   "playerName": "Player 1",
-  "data": "<base64 of the byte-identical v3 SeedData>"
+  "data": "<base64 of the byte-identical SeedData>"
 }
 ```
 
 - `worldId` — the player's **0-based world index** (its position in the seed's player list).
   Convenience field; the same value is also derivable from the decoded blob.
-- `version` — mirrors `SeedFile::kVersion` (currently `3`). The decoded blob also carries it.
+- `version` — mirrors `SeedFile::kVersion` (currently `4`). The decoded blob also carries it.
 - `data` — base64. Decode → the exact `.multiship` bytes → deserialize per the layout below.
 
 On a granted request the server **locks** that player's world to the requesting connection.
@@ -156,7 +161,7 @@ arrive. A fresh save reports `receivedSeq: 0`, so it receives the full backlog.
   `Start`, or `SetSeed` loading a different seed). Locks do **not** survive a server restart
   — durable persistence is the later F-039.
 
-## Decoded v3 SeedData — exact binary byte layout
+## Decoded SeedData (v4) — exact binary byte layout
 
 After base64-decoding `data`, the bytes are identical to the `.multiship` file. All integers
 are **little-endian** (native x86-64; the writer does a raw `memcpy`-style `ostream::write`).
@@ -166,7 +171,7 @@ A `str` is a **u8 length prefix** followed by exactly that many raw bytes (max 2
 offset (relative)            field
 -----------------------------------------------------------------------------
 +0   char[4]                 magic = "MSHP"
-+4   u32                     version = 3
++4   u32                     version = 4
 +8   u64                     seed            (numeric RNG seed)
 +16  str                     seedId          (u8 len + bytes; human-readable id)
      u8                      numWorlds
@@ -185,6 +190,12 @@ offset (relative)            field
          u16                 key             (RandomizerSettingKey enum value)
          u16                 value           (BASE SoH option index, verbatim)
      }
+
+     u16                     shopPriceCount  (v4+; 0 when shopsanity is off)
+     shopPriceCount × {
+         u16                 check           (RandomizerCheck enum value of a shuffled shop slot)
+         u16                 price           (rupee cost of that slot)
+     }
 ```
 
 Notes for the client deserializer:
@@ -195,10 +206,14 @@ Notes for the client deserializer:
   routes cross-world to `ownerWorld`'s player.
 - `key`'s enum NAME is `SeedFile::SettingKeyName(key)`; `value` is the base SoH option index
   (no subset remapping), apply it verbatim.
-- The on-disk reader (`SeedFile::ReadMultiship`) also still accepts legacy `version == 2`
-  (no `seedId`, a flat per-RSK settings byte block that it skips). The **wire** only ever
-  emits the current `version` (3).
+- **Shop prices (v4+)** are **per-check** (world-agnostic — the same slot costs the same in
+  every world) and only present for **shuffled** shop slots (shopsanity ≠ off). Apply each via
+  `ItemLocation::SetCustomPrice(check, price)`; non-shuffled slots ship no price and keep their
+  vanilla shop-item cost. The block is **absent** on a v3 blob — treat a missing table as empty.
+- The reader accepts `version` 2, 3, and 4: legacy `version == 2` (no `seedId`, a flat per-RSK
+  settings byte block that it skips) and `version == 3` (no shop-price block → empty table). The
+  **wire** only ever emits the current `version` (4).
 
 This layout is the single source of truth shared with `SeedFile.h` /
-`docs/multiship-generator-foundation.md`; if `SerializeV3`/`kVersion` change, update all three.
+`docs/multiship-generator-foundation.md`; if `SerializeSeed`/`kVersion` change, update all three.
 ```

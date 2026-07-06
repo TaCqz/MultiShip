@@ -51,11 +51,11 @@ const char* SettingKeyName(uint16_t key) {
     return "RSK_NONE";
 }
 
-// THE single v3 serializer. Both the .multiship file writer (WriteMultiship) and the
-// server->client wire path (SerializeToBytes) go through this, so the bytes they
-// produce are identical — file == wire, no drift. Bump kVersion + this layout
+// THE single seed serializer (current schema = v4). Both the .multiship file writer
+// (WriteMultiship) and the server->client wire path (SerializeToBytes) go through this, so
+// the bytes they produce are identical — file == wire, no drift. Bump kVersion + this layout
 // together if the schema ever changes.
-static void SerializeV3(std::ostream& o, const SeedData& data) {
+static void SerializeSeed(std::ostream& o, const SeedData& data) {
     o.write(kMagic, 4);
     wr<uint32_t>(o, kVersion);
     wr<uint64_t>(o, data.seed);
@@ -77,12 +77,18 @@ static void SerializeV3(std::ostream& o, const SeedData& data) {
         wr<uint16_t>(o, s.key);
         wr<uint16_t>(o, s.value);
     }
+
+    wr<uint16_t>(o, (uint16_t)data.shopPrices.size());  // v4+
+    for (const auto& sp : data.shopPrices) {
+        wr<uint16_t>(o, sp.check);
+        wr<uint16_t>(o, sp.price);
+    }
 }
 
 bool WriteMultiship(const std::string& path, const SeedData& data, std::string& err) {
     std::ofstream o(path, std::ios::binary);
     if (!o) { err = "cannot open " + path; return false; }
-    SerializeV3(o, data);
+    SerializeSeed(o, data);
     if (!o) { err = "write error"; return false; }
     return true;
 }
@@ -91,7 +97,7 @@ std::string SerializeToBytes(const SeedData& data) {
     // Plain ostringstream: string streams never do text/newline translation, so the
     // bytes match the binary-mode ofstream WriteMultiship uses, byte for byte.
     std::ostringstream o;
-    SerializeV3(o, data);
+    SerializeSeed(o, data);
     return o.str();
 }
 
@@ -103,7 +109,7 @@ bool ReadMultiship(const std::string& path, SeedData& out, std::string& err) {
     if (std::string(magic, 4) != std::string(kMagic, 4)) { err = "bad magic"; return false; }
     out = SeedData{};
     out.version = rd<uint32_t>(i);
-    if (out.version != kVersion && out.version != 2) { err = "unsupported version"; return false; }
+    if (out.version < 2 || out.version > kVersion) { err = "unsupported version"; return false; }
 
     out.seed = rd<uint64_t>(i);
     if (out.version >= 3) out.seedId = rdStr(i);  // v2 had no seed id
@@ -139,6 +145,18 @@ bool ReadMultiship(const std::string& path, SeedData& out, std::string& err) {
         uint16_t nSettings = rd<uint16_t>(i);
         for (uint16_t s = 0; s < nSettings; ++s) rd<uint8_t>(i);
     }
+
+    out.shopPrices.clear();
+    if (out.version >= 4) {  // v3 and earlier carried no shop prices -> table stays empty
+        uint16_t nPrices = rd<uint16_t>(i);
+        out.shopPrices.reserve(nPrices);
+        for (uint16_t p = 0; p < nPrices; ++p) {
+            ShopPrice sp;
+            sp.check = rd<uint16_t>(i);
+            sp.price = rd<uint16_t>(i);
+            out.shopPrices.push_back(sp);
+        }
+    }
     if (!i) { err = "read error / truncated"; return false; }
     return true;
 }
@@ -168,13 +186,19 @@ bool WriteSpoiler(const std::string& path, const SeedData& data, std::string& er
             o << "  " << SettingKeyName(s.key) << " = " << s.value << "\n";
     }
 
+    std::unordered_map<int, uint16_t> priceOf;
+    for (const auto& sp : data.shopPrices) priceOf[(int)sp.check] = sp.price;
+
     o << "\nLocations:\n\n";
     for (int w = 0; w < (int)data.players.size(); ++w) {
         for (const auto& pl : data.placements) {
             if (pl.locWorld != w) continue;
             const char* ln = locName.count((int)pl.loc) ? locName[(int)pl.loc] : "?";
             const char* in = itemName.count((int)pl.item) ? itemName[(int)pl.item] : "?";
-            o << ln << " (" << pname(pl.locWorld) << "): " << in << " (" << pname(pl.ownerWorld) << ")\n";
+            o << ln << " (" << pname(pl.locWorld) << "): " << in << " (" << pname(pl.ownerWorld) << ")";
+            auto pit = priceOf.find((int)pl.loc);
+            if (pit != priceOf.end()) o << " [" << pit->second << " rupees]";
+            o << "\n";
         }
     }
     if (!o) { err = "write error"; return false; }

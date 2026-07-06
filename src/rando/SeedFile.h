@@ -10,12 +10,14 @@
 // The .multiship is NOT a SoH save; it's the table the server hands to / loads for
 // a session. The companion .txt spoiler is the human-readable view.
 //
-// Binary layout (v3):
+// Binary layout (v4):
 //   "MSHP"  | version:u32 | seed:u64 | seedId:str | numWorlds:u8
 //   per world: player name:str
 //   placementCount:u32 | per placement: locWorld:u8, loc:u16, ownerWorld:u8, item:u16
 //   settingCount:u16    | per setting:   rskKey:u16, value:u16
-// (str = u8 length prefix + bytes). v2 files (reset-baseline empties) still load.
+//   shopPriceCount:u16  | per price:     check:u16, price:u16      (v4+; shopsanity slots)
+// (str = u8 length prefix + bytes). v3 files load with an empty shop-price table; v2 files
+// (reset-baseline empties) still load.
 #pragma once
 #include "randomizerEnums.h"
 
@@ -26,7 +28,7 @@
 namespace SeedFile {
 
 // Current on-disk / wire schema version. Bump when the layout changes.
-constexpr uint32_t kVersion = 3;
+constexpr uint32_t kVersion = 4;
 
 // One routed placement: location `loc` in world `locWorld` holds `item`, which is
 // OWNED by `ownerWorld` (delivered to that player). ownerWorld == locWorld means a
@@ -47,6 +49,14 @@ struct Setting {
     uint16_t value = 0;  // base SoH option index
 };
 
+// One shuffled shop slot's price (F-046 Pass 3 shopsanity). `check` is a RandomizerCheck;
+// `price` is the rupee cost. Prices are per-check (world-agnostic — a slot costs the same in
+// every world), generated at fill time so both the reachability logic and the client agree.
+struct ShopPrice {
+    uint16_t check = 0;  // RandomizerCheck enum value
+    uint16_t price = 0;  // rupee cost
+};
+
 // The full multiworld seed contract. The generator fills it; WriteMultiship persists
 // it; ReadMultiship reconstructs it. Round-trips byte-for-byte through write/read.
 struct SeedData {
@@ -57,6 +67,7 @@ struct SeedData {
     std::vector<std::string> players;  // one name per world
     std::vector<Placement> placements; // per-world routed placement table
     std::vector<Setting> settings;     // curated settings (RSK key -> option index)
+    std::vector<ShopPrice> shopPrices; // shuffled shop slot prices (shopsanity; empty if off)
 };
 
 // The loader fills the very same contract it was written from.

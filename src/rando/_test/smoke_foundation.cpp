@@ -43,7 +43,9 @@ int main() {
     // to the output and must round-trip (placement does not branch on them yet).
     std::vector<SeedFile::Setting> curated = {
         { (uint16_t)RSK_STARTING_AGE, 1 },
-        { (uint16_t)RSK_SHUFFLE_SONGS, 2 },
+        // Song Locations (1): now an honored, stable value (F-046) — it survives the write-back
+        // unchanged, so the round-trip assertion below still holds and it exercises ZR_SONG_LOC.
+        { (uint16_t)RSK_SHUFFLE_SONGS, 1 },
         { (uint16_t)RSK_RAINBOW_BRIDGE, 4 },
     };
 

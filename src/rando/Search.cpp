@@ -100,6 +100,9 @@ std::vector<RandomizerCheck> ReachableLocations() {
         if (!r.HasAccess()) continue;
         for (LocationAccess& loc : r.locations) {
             if (seen[loc.location]) continue;
+            // A bare GetCheckPrice() inside a shop/merchant rule resolves to the slot
+            // under test, so the shopsanity affordability gate sees this slot's price.
+            SetCurrentCheckForPrice((int)loc.location);
             if (EvalAt(r, loc.cond)) { seen[loc.location] = true; out.push_back(loc.location); }
         }
     }

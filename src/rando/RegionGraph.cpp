@@ -5,6 +5,7 @@
 #include "rando/Logic.h"
 #include "rando/Context.h"
 #include <memory>
+#include <unordered_map>
 
 // --- globals the rule-file lambdas and logic reference ---
 std::array<Region, RR_MAX> areaTable;
@@ -14,9 +15,14 @@ Rando::Context* ctx;
 
 Region* RegionTable(RandomizerRegion key) { return &areaTable[key]; }
 
-// Shop wallet/price helpers. Shopsanity is off by default, so prices are vanilla;
-// for v1 reachability treat shop items as affordable (price 0) — TODO(parity): real prices.
+// Shop wallet/price helpers.
 uint16_t GetWalletCapacity() {
+    // Full Wallets starts you at the maximum capacity, so every shop slot is affordable from
+    // the outset. Only meaningful with shopsanity on (with it off GetCheckPrice is 0, so the
+    // price gate is always satisfied regardless of capacity). 999 dominates any generated price.
+    if (ctx->GetOption(RSK_FULL_WALLETS).Get() != 0) {
+        return 999;
+    }
     switch (logic->CurrentUpgrade(UPG_WALLET)) {
         case 0:  return 99;
         case 1:  return 200;
@@ -24,7 +30,27 @@ uint16_t GetWalletCapacity() {
         default: return 999;
     }
 }
-uint16_t GetCheckPrice(RandomizerCheck) { return 0; }
+
+// Shopsanity prices, keyed by RandomizerCheck (int). Populated by Fill before the
+// reachability sweeps run (SetShopPrice), so the affordability gate on shop slots
+// (GetCheckPrice(rc) <= GetWalletCapacity()) sees the real per-slot cost. Empty (all
+// prices 0 = free) when shopsanity is off or before Fill sets them. Prices are
+// per-check, shared across worlds (the selection + price of a slot is world-agnostic).
+static std::unordered_map<int, uint16_t> gShopPrices;
+// The location a rule is currently being evaluated at; lets a bare GetCheckPrice()
+// (no explicit check, e.g. a generic shop-slot rule) resolve to the slot under test.
+// Search sets this before each per-location condition eval.
+static int gCurrentCheckForPrice = (int)RC_UNKNOWN_CHECK;
+
+void ResetShopPrices() { gShopPrices.clear(); }
+void SetShopPrice(int check, uint16_t price) { gShopPrices[check] = price; }
+void SetCurrentCheckForPrice(int check) { gCurrentCheckForPrice = check; }
+
+uint16_t GetCheckPrice(RandomizerCheck check) {
+    int c = (check == RC_UNKNOWN_CHECK) ? gCurrentCheckForPrice : (int)check;
+    auto it = gShopPrices.find(c);
+    return it != gShopPrices.end() ? it->second : 0;
+}
 
 // --- Region methods that need logic/ctx (declared in Graph.h) ---
 bool Region::AnyAgeTime(ConditionFn condition) const {

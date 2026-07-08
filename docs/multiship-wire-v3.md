@@ -125,13 +125,19 @@ shape — the client already drains these through its crash-safe delivery queue 
 applied high-water mark (`multishipReceivedSeq`).
 
 ```json
-{ "type": "command", "command": "give_item randomizer RG_KOKIRI_SWORD", "multiship": true, "seq": 0 }
+{ "type": "command", "command": "give_item randomizer RG_KOKIRI_SWORD", "multiship": true, "seq": 0,
+  "check": 123, "collectorWorld": 0 }
 ```
 
 - `command` — `give_item randomizer RG_<TOKEN>` (the client resolves the `RG_` token via `StringToEnum`).
 - `multiship: true` + `seq` (unsigned) — marks it as a **tracked** stream delivery: the client dedups
   against its persisted `multishipReceivedSeq` and advances it on grant. `seq` is **per recipient
   world**, dense from 0, matching that save's single high-water mark.
+- `check` + `collectorWorld` (F-047) — the originating check + the world that collected it. Additive;
+  the client only reads them for an **ice trap** (`RG_ICE_TRAP`), to re-derive the disguise (model +
+  troll name) the collecting world showed — deterministic from `(seed, check)` over that world's item
+  pool — so a cross-world ice trap isn't spoiled by its raw model. Ignored for every other item; a give
+  without them still delivers (the ice trap just shows its raw model, as before).
 - A give **without** `multiship`/`seq` is an untracked manual send (the debug "Send Item" tool) — same
   command shape, but it never touches the seq stream.
 

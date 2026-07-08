@@ -96,6 +96,11 @@ class Context {
         options[(size_t)RSK_SHUFFLE_MAPANDCOMPASS] = RO_DUNGEON_ITEM_LOC_VANILLA;
         options[(size_t)RSK_KEYSANITY]             = RO_DUNGEON_ITEM_LOC_VANILLA;
         options[(size_t)RSK_BOSS_KEYSANITY]        = RO_DUNGEON_ITEM_LOC_VANILLA;
+        // Ice traps (F-047). SoH defaults Base Ice Traps to On (settings.cpp); match it so
+        // the baseline seed still seasons its junk (1 + Gerudo Training Ground + Ganon's
+        // Castle = 6 traps) when no ice-trap setting is supplied. Additional / Percent
+        // default to 0 (no entry needed).
+        options[(size_t)RSK_BASE_ICE_TRAPS]        = RO_GENERIC_ON;
         // Count-based end-game gates (SoH settings.cpp defaults). These keys default to 0
         // otherwise, which would make any count-based bridge/LACS mode satisfiable from the
         // start state (0 items >= 0) — a trivially-beatable seed. Logic::CanBuildRainbowBridge

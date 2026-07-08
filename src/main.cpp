@@ -611,7 +611,17 @@ int main(int, char**) {
                 float frac = genProgress.load();
                 std::string stage;
                 { std::lock_guard<std::mutex> lk(genStageMtx); stage = genStage; }
-                ImGui::ProgressBar(frac, ImVec2(-FLT_MIN, 0.0f), stage.c_str());
+                // Draw the bar with NO built-in overlay: ImGui anchors the overlay text to the right
+                // edge of the FILLED portion, so it slides rightward as the bar fills. Suppress it
+                // (empty string) and render the stage label centered over the whole bar ourselves.
+                ImGui::ProgressBar(frac, ImVec2(-FLT_MIN, 0.0f), "");
+                if (!stage.empty()) {
+                    const ImVec2 rMin = ImGui::GetItemRectMin();
+                    const ImVec2 rMax = ImGui::GetItemRectMax();
+                    const ImVec2 tSize = ImGui::CalcTextSize(stage.c_str());
+                    const ImVec2 tPos((rMin.x + rMax.x - tSize.x) * 0.5f, (rMin.y + rMax.y - tSize.y) * 0.5f);
+                    ImGui::GetWindowDrawList()->AddText(tPos, ImGui::GetColorU32(ImGuiCol_Text), stage.c_str());
+                }
                 ImGui::TextDisabled("Generating seed… this can take a moment.");
             } else {
                 if (ImGui::Button("Create Seed", ImVec2(160, 32))) {

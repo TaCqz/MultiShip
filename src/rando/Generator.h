@@ -2,8 +2,9 @@
 //
 // One call turns (seed, players, curated settings) into a finished SeedFile::SeedData
 // that is JOINTLY beatable (both worlds finishable), has its leftover junk seasoned
-// with a fixed number of ice traps, and carries a human-readable seed id plus the
-// curated settings verbatim. The result is the persistent contract (see SeedFile.h).
+// with ice traps (count computed from the curated Tab-4 ice-trap settings — F-047), and
+// carries a human-readable seed id plus the curated settings verbatim. The result is the
+// persistent contract (see SeedFile.h).
 //
 // FOUNDATION baseline (this ticket): placement runs the restored assumed-fill engine
 // at ITS OWN baked defaults (Rando::Context::ApplyDefaultSettings) — the curated UI
@@ -23,15 +24,12 @@
 
 namespace Generator {
 
-// Ice traps injected into junk for a foundation seed (total across all worlds). The
-// ice-trap SETTING is wired in a later ticket; this is a fixed sane default for now.
-constexpr int kDefaultIceTraps = 12;
-
 struct Options {
     uint64_t seed = 0;
     std::vector<std::string> players;            // one per world (size == numWorlds)
     std::vector<SeedFile::Setting> settings;     // curated UI settings, passed through verbatim
-    int iceTraps = kDefaultIceTraps;             // junk placements reseeded as ice traps
+    // Ice-trap count is computed inside Generate() from the curated RSK_*_ICE_TRAP* settings
+    // (F-047), so there is no ice-trap knob here anymore.
 };
 
 struct Output {

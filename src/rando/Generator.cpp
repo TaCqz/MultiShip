@@ -143,6 +143,17 @@ std::vector<uint16_t> gHonoredSettings = {
     // owner label on foreign slots; delivery on purchase rides the F-040 flag flow.
     (uint16_t)RSK_SHOPSANITY,
     (uint16_t)RSK_SHOPSANITY_COUNT,
+    // F-047 — Tab 4 "Traps". The three ice-trap quantity settings drive how many junk
+    // placements the finishing step below reseeds as ice traps (base + additional + a
+    // percent of the remaining junk), mirroring SoH's item_pool.cpp. They do NOT branch the
+    // Fill placement (ice traps only ever overwrite junk, after the fill), so honoring them
+    // is safe: the write-back ships each value verbatim, and the generator reads them back
+    // from `ctx` to compute the count. The SoH client renders a foreign / server-delivered
+    // ice trap with the same seed-derived disguise (model + troll text) the owner would show,
+    // so a cross-world trap is not spoiled by its raw model.
+    (uint16_t)RSK_BASE_ICE_TRAPS,
+    (uint16_t)RSK_ADDITIONAL_ICE_TRAPS,
+    (uint16_t)RSK_ICE_TRAP_PERCENT,
 };
 
 } // namespace
@@ -224,23 +235,69 @@ Output Generate(const Options& opts, const ProgressFn& progress) {
     for (const auto& sp : r.shopPrices)
         sd.shopPrices.push_back({ sp.first, sp.second });
 
-    // 4. Season leftover junk with a fixed number of ice traps. We only ever rewrite
-    //    JUNK placements (never progression, never an existing ice trap), so beatability
-    //    is preserved. Selection is deterministic: collect junk slots in placement
-    //    order, shuffle with a seed-derived RNG, convert the first N.
+    // 4. Season leftover junk with ice traps. The COUNT is computed from the three curated
+    //    ice-trap settings (F-047), mirroring SoH's item_pool.cpp semantics:
+    //      * Base Ice Traps (on): 1 fixed trap, +1 if Gerudo Training Ground is not Master
+    //        Quest, +4 if Ganon's Castle is not Master Quest. MultiShip has no Master-Quest
+    //        dungeons (all vanilla), so base == 6 when the toggle is on, 0 when off.
+    //      * Additional Ice Traps: added on top of the base ("fixed" traps).
+    //      * Ice Trap Percent: after the fixed traps, each REMAINING junk slot independently
+    //        rolls that percent chance of also becoming an ice trap (100 => all remaining).
+    //    We only ever rewrite JUNK placements (never progression, never an existing ice trap),
+    //    so joint beatability is preserved regardless of the count. Selection AND the percent
+    //    rolls are deterministic functions of the seed: collect junk slots in placement order,
+    //    shuffle with a seed-derived RNG, then convert the first `fixed + rolled` of them. The
+    //    settings are read from `ctx` (they are honored, so an override sets them; otherwise
+    //    they hold the baked default — Base Ice Traps On, matching SoH).
     if (progress) progress(0.99f, "Seasoning junk with ice traps...");
     std::unordered_map<int, bool> advOf;
     for (int i = 0; i < kItemCount; ++i) advOf[(int)kItems[i].rg] = kItems[i].advancement;
 
+    // Neutralize the vanilla ice traps the fill shuffled in. MetaData's location table carries
+    // RG_ICE_TRAP as the vanilla item at the six non-Master-Quest ice-trap chests (1 Spirit
+    // Temple + 1 Gerudo Training Ground + 4 Ganon's Castle), all LC_STANDARD, so they always
+    // enter the pool. Reset them to filler so the baseline is ZERO ice traps and the three
+    // curated settings fully determine the count (SoH's item_pool.cpp: with Base Ice Traps off
+    // the vanilla ice traps become ordinary junk). They rejoin the seasonable junk below —
+    // RG_RECOVERY_HEART is the fill's own junk filler (non-advancement, so IsJunkItem counts it).
+    for (auto& p : sd.placements)
+        if (p.item == RG_ICE_TRAP) p.item = RG_RECOVERY_HEART;
+
     std::vector<size_t> junkSlots;
     for (size_t i = 0; i < sd.placements.size(); ++i)
-        if (sd.placements[i].item != RG_ICE_TRAP && IsJunkItem(advOf, sd.placements[i].item))
+        if (IsJunkItem(advOf, sd.placements[i].item))
             junkSlots.push_back(i);
 
     std::mt19937_64 trapRng(Mix(opts.seed ^ 0x1CE7A91F00DULL));
     std::shuffle(junkSlots.begin(), junkSlots.end(), trapRng);
-    const int want = std::max(0, opts.iceTraps);
-    const int n = std::min((int)junkSlots.size(), want);
+
+    const int junkCount = (int)junkSlots.size();
+    // Fixed traps: base (per the SoH tooltip) + additional, clamped to the junk available.
+    int fixed = 0;
+    if (ctx->GetOption(RSK_BASE_ICE_TRAPS).Is(RO_GENERIC_ON)) {
+        fixed += 1;
+        if (ctx->GetDungeon(Rando::GERUDO_TRAINING_GROUND)->IsVanilla()) fixed += 1;
+        if (ctx->GetDungeon(Rando::GANONS_CASTLE)->IsVanilla())          fixed += 4;
+    }
+    fixed += (int)ctx->GetOption(RSK_ADDITIONAL_ICE_TRAPS).Get();
+    fixed = std::min(std::max(0, fixed), junkCount);
+
+    // Percent traps: each remaining junk slot rolls against the percent (SoH's
+    // Random(0,101) < percent, i.e. a value in [0,100]; percent==100 converts them all).
+    const int percent = (int)ctx->GetOption(RSK_ICE_TRAP_PERCENT).Get();
+    int extra = 0;
+    const int remaining = junkCount - fixed;
+    if (remaining > 0 && percent > 0) {
+        if (percent >= 100) {
+            extra = remaining;
+        } else {
+            std::uniform_int_distribution<int> roll(0, 100);
+            for (int i = 0; i < remaining; ++i)
+                if (roll(trapRng) < percent) ++extra;
+        }
+    }
+
+    const int n = std::min(junkCount, fixed + extra);
     for (int i = 0; i < n; ++i) sd.placements[junkSlots[i]].item = RG_ICE_TRAP;
     out.iceTraps = n;
 

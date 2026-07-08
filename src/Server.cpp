@@ -544,6 +544,12 @@ void Server::HandleCheckCollected(int check, int collectorWorld) {
                 give["command"] = "give_item randomizer " + token;
                 give["multiship"] = true;
                 give["seq"] = seq;
+                // F-047: carry the originating (check, collectorWorld) so the OWNER's client can
+                // re-derive a cross-world ICE TRAP's disguise (model + troll text) deterministically
+                // from (seed, check) using the collector world's item pool — matching what the
+                // collecting world showed, instead of the raw ice-trap model. Ignored for non-traps.
+                give["check"] = check;
+                give["collectorWorld"] = collectorWorld;
                 givePayload = give.dump();
 
                 logLine = "[SERVER] Routed check " + std::to_string(check) + " (world " +
@@ -589,6 +595,10 @@ void Server::HandleLoadGameCatchup(const std::string& userName, uint32_t receive
             give["command"] = "give_item randomizer " + ItemToken(static_cast<RandomizerGet>(d.item));
             give["multiship"] = true;
             give["seq"] = d.seq;
+            // F-047: same (check, collectorWorld) as the live route (see HandleCheckCollected) so a
+            // caught-up cross-world ice trap still shows its disguise, not the raw model.
+            give["check"] = d.sourceCheck;
+            give["collectorWorld"] = d.sourceWorld;
             payloads.push_back(give.dump());
         }
         if (!payloads.empty()) {

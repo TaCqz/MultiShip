@@ -193,6 +193,14 @@ add_executable(MultiShipShopsSmoke src/rando/_test/smoke_shops.cpp)
 target_link_libraries(MultiShipShopsSmoke PRIVATE multiship_rando)
 add_test(NAME shops_smoke COMMAND MultiShipShopsSmoke)
 
+# F-047 smoke test: Tab 4 "Traps" ice-trap quantities. Off => no traps; Base On => 6
+# (1 + Gerudo Training Ground + Ganon's Castle); Additional drives the count 1:1 and stacks;
+# Percent is monotonic and 100 converts every remaining junk slot; every config stays jointly
+# beatable, ships the values verbatim, and is deterministic.
+add_executable(MultiShipIceTrapsSmoke src/rando/_test/smoke_ice_traps.cpp)
+target_link_libraries(MultiShipIceTrapsSmoke PRIVATE multiship_rando)
+add_test(NAME ice_traps_smoke COMMAND MultiShipIceTrapsSmoke)
+
 # ------------------------------------------------------------------------------
 # Desktop GUI server (optional) — Dear ImGui (pinned) + SDL2 / SDL_Renderer
 # backends, built as a static lib. Skipped entirely when MULTISHIP_BUILD_GUI=OFF,

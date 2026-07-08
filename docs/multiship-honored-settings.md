@@ -96,6 +96,16 @@ The allowlist is no longer empty. As of the per-setting phase it holds:
   `RSK_SHOPSANITY_COUNT` (0-7, the Specific-Count per-shop slot count). Shuffled slots get
   **randomized prices** with real affordability logic (Bug-3 fix); `RSK_SHOPSANITY_PRICES` itself
   stays fixed + hidden (the engine generates its own price table, it doesn't read that setting).
+- **F-047 — Tab 4 Traps (3):** `RSK_BASE_ICE_TRAPS` (On/Off), `RSK_ADDITIONAL_ICE_TRAPS` (0-100) and
+  `RSK_ICE_TRAP_PERCENT` (0-100). Unlike every other honored setting these do **not** branch the Fill
+  placement — ice traps only ever overwrite JUNK, in the finishing step *after* the fill — so honoring
+  them is safe by construction (beatability can't change). The generator reads the effective values
+  back from `ctx` and computes the count, mirroring SoH's `item_pool.cpp`: neutralize the six vanilla
+  ice traps the fill shuffled in (their `LC_STANDARD` chests carry `RG_ICE_TRAP`) so the baseline is
+  zero, then re-add `base + additional + percent-of-remaining-junk`, where `base = 1 + Gerudo Training
+  Ground + Ganon's Castle = 6` when On (both always vanilla — MultiShip has no Master-Quest dungeons).
+  Off ⇒ no ice traps. `RSK_BASE_ICE_TRAPS` also gains a baked default of **On** in `Context.h` to match
+  SoH. Guarded by `smoke_ice_traps`.
 
 F-045 notes (placement modes + the new pool work):
 

@@ -154,6 +154,42 @@ std::vector<uint16_t> gHonoredSettings = {
     (uint16_t)RSK_BASE_ICE_TRAPS,
     (uint16_t)RSK_ADDITIONAL_ICE_TRAPS,
     (uint16_t)RSK_ICE_TRAP_PERCENT,
+    // F-048 — Tab 5 "Starting Items" (the last gameplay-affecting curated batch). Each is honored
+    // end-to-end: the SoH client grants every enabled starting item ONCE at save init via the shared
+    // start-state path (Randomizer_MultiShipApplyStartState, guarded by the persisted start-state
+    // marker), and the engine removes the pool-relevant ones so they aren't double-placed. Two kinds:
+    //   * Pool-affecting (swords, ocarina, the 12 songs): Fill.cpp adds each enabled one to the
+    //     start-with set (ocarina by count) — removed from the pool AND collected into every world so
+    //     reachability treats it as available from sphere 0. Honoring them is what lets placement
+    //     assume the grant (otherwise a check gated behind a granted song could read unreachable).
+    //   * Grant-only quantities (Deku Shield / sticks / nuts / beans, Starting Hearts, Starting GS
+    //     tokens): no pool edit. They are honored so the effective value ships to the client AND so the
+    //     two the engine's LOGIC reads stay in lockstep with it — RSK_STARTING_HEARTS sets BaseHearts
+    //     (EffectiveHealth; more hearts is strictly more lenient) and RSK_STARTING_BEANS feeds the
+    //     bean-plot access rule (with Skip Planting Beans). The rest are inert for placement.
+    // The Link's Pocket + Link's Pocket Reward settings are intentionally NOT here — they are fixed /
+    // hidden and already owned by F-041 (the starting reward) / F-049; F-048 must not touch them.
+    (uint16_t)RSK_STARTING_KOKIRI_SWORD,
+    (uint16_t)RSK_STARTING_MASTER_SWORD,
+    (uint16_t)RSK_STARTING_DEKU_SHIELD,
+    (uint16_t)RSK_STARTING_OCARINA,
+    (uint16_t)RSK_STARTING_STICKS,
+    (uint16_t)RSK_STARTING_NUTS,
+    (uint16_t)RSK_STARTING_BEANS,
+    (uint16_t)RSK_STARTING_SKULLTULA_TOKEN,
+    (uint16_t)RSK_STARTING_HEARTS,
+    (uint16_t)RSK_STARTING_ZELDAS_LULLABY,
+    (uint16_t)RSK_STARTING_EPONAS_SONG,
+    (uint16_t)RSK_STARTING_SARIAS_SONG,
+    (uint16_t)RSK_STARTING_SUNS_SONG,
+    (uint16_t)RSK_STARTING_SONG_OF_TIME,
+    (uint16_t)RSK_STARTING_SONG_OF_STORMS,
+    (uint16_t)RSK_STARTING_MINUET_OF_FOREST,
+    (uint16_t)RSK_STARTING_BOLERO_OF_FIRE,
+    (uint16_t)RSK_STARTING_SERENADE_OF_WATER,
+    (uint16_t)RSK_STARTING_REQUIEM_OF_SPIRIT,
+    (uint16_t)RSK_STARTING_NOCTURNE_OF_SHADOW,
+    (uint16_t)RSK_STARTING_PRELUDE_OF_LIGHT,
 };
 
 } // namespace

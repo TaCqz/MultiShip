@@ -471,6 +471,62 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
         startWith.insert((int)RG_ZELDAS_LETTER);
     }
 
+    // Starting Items (F-048). Each enabled "start with" equipment/song that is otherwise a shuffled
+    // placement is granted at save init by the SoH client (the shared start-state path), so it must be
+    // removed from the pool (never double-sourced) and collected into every world from the start so the
+    // fill's reachability assumes it (available from sphere 0). Only the swords (their LC_STANDARD
+    // chest) and the twelve songs (their LC_SONG teaching location) need this — each occupies exactly
+    // ONE location, so the remove-all startWith set removes exactly that single pool copy, which is
+    // correct. The ocarina is progressive (two identical RG_PROGRESSIVE_OCARINA in the pool), so it is
+    // handled by COUNT just below instead. Consumables (Deku Shield / sticks / nuts / beans), the
+    // starting hearts and the starting GS-token count are grant-only start QUANTITIES the client
+    // applies — they are NOT unique pool items (e.g. RG_DEKU_SHIELD is the vanilla content of several
+    // chests), so they are never removed from the pool here. When the matching Tab 3 shuffle toggle is
+    // Off the item isn't pooled anyway, so an entry here is a harmless no-op for placement (it still
+    // seeds logic). The client grants every one of these idempotently via the once-guarded start path.
+    static const struct { RandomizerSettingKey key; RandomizerGet item; } kStartItems[] = {
+        { RSK_STARTING_KOKIRI_SWORD,       RG_KOKIRI_SWORD },
+        { RSK_STARTING_MASTER_SWORD,       RG_MASTER_SWORD },
+        { RSK_STARTING_ZELDAS_LULLABY,     RG_ZELDAS_LULLABY },
+        { RSK_STARTING_EPONAS_SONG,        RG_EPONAS_SONG },
+        { RSK_STARTING_SARIAS_SONG,        RG_SARIAS_SONG },
+        { RSK_STARTING_SUNS_SONG,          RG_SUNS_SONG },
+        { RSK_STARTING_SONG_OF_TIME,       RG_SONG_OF_TIME },
+        { RSK_STARTING_SONG_OF_STORMS,     RG_SONG_OF_STORMS },
+        { RSK_STARTING_MINUET_OF_FOREST,   RG_MINUET_OF_FOREST },
+        { RSK_STARTING_BOLERO_OF_FIRE,     RG_BOLERO_OF_FIRE },
+        { RSK_STARTING_SERENADE_OF_WATER,  RG_SERENADE_OF_WATER },
+        { RSK_STARTING_REQUIEM_OF_SPIRIT,  RG_REQUIEM_OF_SPIRIT },
+        { RSK_STARTING_NOCTURNE_OF_SHADOW, RG_NOCTURNE_OF_SHADOW },
+        { RSK_STARTING_PRELUDE_OF_LIGHT,   RG_PRELUDE_OF_LIGHT },
+    };
+    for (const auto& si : kStartItems)
+        if (ctx->GetOption(si.key).Get() != 0) startWith.insert((int)si.item);
+
+    // Starting Ocarina (F-048). Both ocarina locations hold RG_PROGRESSIVE_OCARINA, so "Fairy Ocarina"
+    // grants ONE progressive ocarina (remove one pool copy, leaving the second still findable) and
+    // "Ocarina of Time" grants TWO (remove both). This is a COUNT, so it can't use the remove-all
+    // startWith set: the pool loop below junks the first `startOcarinas` ocarina slots per world, and
+    // startWithList collects that many into each world's start inventory (CollectItem is progressive).
+    int startOcarinas = 0;
+    {
+        uint8_t oc = ctx->GetOption(RSK_STARTING_OCARINA).Get();
+        if (oc == RO_STARTING_OCARINA_FAIRY)     startOcarinas = 1;
+        else if (oc == RO_STARTING_OCARINA_TIME) startOcarinas = 2;
+    }
+
+    // Starting GS Tokens (F-048). ONLY a pool edit under Token Shuffle: with tokensanity on, each
+    // shuffled GS location contributes an RG_GOLD_SKULLTULA_TOKEN to the pool, so starting with N of
+    // them must remove N from the pool (leaving the rest to find — otherwise all 100 are still placed
+    // and the count overshoots the cap) and seed N into every world so the token-gated checks (the
+    // Skulltula House rewards, gated on GoldSkulltulasCount) still assume them. Same count mechanism as
+    // the ocarina; the pool loop caps the removal at the number of shuffled GS locations. With
+    // tokensanity Off the GS tokens are not pooled (the locations give tokens in-world), so the count
+    // is a pure client start quantity and no pool edit is made.
+    int startTokens = 0;
+    if (ctx->GetOption(RSK_SHUFFLE_TOKENS).Get() != RO_TOKENSANITY_OFF)
+        startTokens = (int)ctx->GetOption(RSK_STARTING_SKULLTULA_TOKEN).Get();
+
     // Key Rings (F-045). A key-ring replaces a dungeon's individual small keys with a single
     // item that grants ALL of that dungeon's keys (Logic::CollectItem maps RG_*_KEY_RING to a
     // small-key count of 10). Only dungeons whose small keys are actually shuffled are eligible
@@ -534,6 +590,16 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
     std::vector<RandomizerGet> startWithList;
     for (int v : startWith) startWithList.push_back((RandomizerGet)v);
     std::sort(startWithList.begin(), startWithList.end());
+    // F-048: the starting ocarina(s) are progressive, so they are NOT in the remove-all startWith set;
+    // append one copy per granted level (Fairy = 1, Ocarina of Time = 2) so every world collects them
+    // at the start of the fill and in VerifyReachable (CollectItem advances Fairy -> Ocarina of Time).
+    // The pool loop removes exactly this many pool copies. Appended after the sort — order-independent
+    // for CollectItem, and always the same order, so the fill stays reproducible.
+    for (int i = 0; i < startOcarinas; ++i) startWithList.push_back(RG_PROGRESSIVE_OCARINA);
+    // F-048: seed the starting GS tokens so token-gated checks assume them (see startTokens above).
+    // The pool loop removed this many token items, so logic collects (shuffled GS - startTokens) more
+    // for the same total. CollectItem(RG_GOLD_SKULLTULA_TOKEN) bumps gsTokens by one each call.
+    for (int i = 0; i < startTokens; ++i) startWithList.push_back(RG_GOLD_SKULLTULA_TOKEN);
     auto ruleFor = [&](RandomizerGet rg) -> const ItemRule* {
         auto it = itemRule.find((int)rg);
         return it == itemRule.end() ? nullptr : &it->second;
@@ -613,9 +679,21 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
         std::vector<PoolItemInternal> progression, junk;
         for (int w = 0; w < numWorlds; ++w) {
             std::unordered_set<int> ringEmitted;  // small-key RG whose ring is already in this world's pool
+            int ocarinasToRemove = startOcarinas;  // F-048: junk this many pool ocarinas per world
+            int tokensToRemove = startTokens;      // F-048: junk this many pool GS tokens per world
             for (RandomizerCheck rc : shuffledLocs) {
                 RandomizerGet it = vanillaOf[(int)rc];
                 if (startWith.count((int)it)) {        // granted at start -> slot gets junk instead
+                    junk.push_back({ RG_RECOVERY_HEART, w });
+                    continue;
+                }
+                if (it == RG_PROGRESSIVE_OCARINA && ocarinasToRemove > 0) {  // F-048 starting ocarina
+                    --ocarinasToRemove;                 // remove only as many copies as we granted
+                    junk.push_back({ RG_RECOVERY_HEART, w });
+                    continue;
+                }
+                if (it == RG_GOLD_SKULLTULA_TOKEN && tokensToRemove > 0) {   // F-048 starting GS tokens
+                    --tokensToRemove;                   // remove only as many as we start with (cap = # GS locs)
                     junk.push_back({ RG_RECOVERY_HEART, w });
                     continue;
                 }

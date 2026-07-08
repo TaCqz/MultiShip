@@ -314,7 +314,8 @@ void Server::Run(uint16_t port) {
                             std::string out = resp.dump();
                             SDLNet_TCP_Send(conn.socket, out.c_str(), static_cast<int>(out.size()) + 1);
                             Log("[SERVER] Locked world " + std::to_string(world + 1) + " ('" + reqName +
-                                "') to " + who0 + "; sent v3 seed (" + std::to_string(wire.size()) + " bytes)");
+                                "') to " + who0 + "; sent v" + std::to_string(SeedFile::kVersion) +
+                                " seed (" + std::to_string(wire.size()) + " bytes)");
                         } else {
                             const char* reason = res == LockResult::DeniedLocked      ? "locked"
                                                : res == LockResult::DeniedUnknownName ? "unknown_name"

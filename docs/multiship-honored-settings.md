@@ -106,6 +106,15 @@ The allowlist is no longer empty. As of the per-setting phase it holds:
   Ground + Ganon's Castle = 6` when On (both always vanilla — MultiShip has no Master-Quest dungeons).
   Off ⇒ no ice traps. `RSK_BASE_ICE_TRAPS` also gains a baked default of **On** in `Context.h` to match
   SoH. Guarded by `smoke_ice_traps`.
+- **F-048 — Tab 5 Starting Items (21):** the equipment (`RSK_STARTING_KOKIRI_SWORD`,
+  `RSK_STARTING_MASTER_SWORD`, `RSK_STARTING_DEKU_SHIELD`, `RSK_STARTING_OCARINA`), consumables
+  (`RSK_STARTING_STICKS`, `RSK_STARTING_NUTS`, `RSK_STARTING_BEANS`), quantities
+  (`RSK_STARTING_SKULLTULA_TOKEN`, `RSK_STARTING_HEARTS`) and all twelve songs
+  (`RSK_STARTING_ZELDAS_LULLABY`, `_EPONAS_SONG`, `_SARIAS_SONG`, `_SUNS_SONG`, `_SONG_OF_TIME`,
+  `_SONG_OF_STORMS`, `_MINUET_OF_FOREST`, `_BOLERO_OF_FIRE`, `_SERENADE_OF_WATER`,
+  `_REQUIEM_OF_SPIRIT`, `_NOCTURNE_OF_SHADOW`, `_PRELUDE_OF_LIGHT`). The last gameplay-affecting curated
+  batch. Guarded by `smoke_starting_items`. (`RSK_LINKS_POCKET` + `RSK_LINKS_POCKET_REWARD` are fixed /
+  hidden and owned by F-041 / F-049 — F-048 does not touch them.)
 
 F-045 notes (placement modes + the new pool work):
 
@@ -243,6 +252,49 @@ F-044 notes (the write-back + normalization details that matter):
   borrow *events* (`market.cpp`) with **no mask item-locations**, so it cannot pool masks for
   "Shuffle"; the curated UI drops that option and `Fill.cpp` folds a stray `Shuffle` value to
   `Vanilla` defensively.
+
+F-048 notes (Tab 5 "Starting Items"):
+
+- **Two kinds of starting item.** *Pool-affecting* items — the swords, the ocarina, the twelve songs,
+  and (under Token Shuffle) the GS-token count — are, when also shuffled, a real placement, so
+  `Fill.cpp` must remove the enabled ones from the pool (else they would be double-sourced) and treat
+  them as owned from the start so reachability assumes them. *Grant-only* items — Deku Shield, stick/nut
+  ammo, magic beans, Starting Hearts — are pure start state with no placement effect.
+- **Engine (pool removal).** The swords (one `LC_STANDARD` chest each) and the twelve songs (one
+  `LC_SONG` teaching location each) each occupy exactly ONE location, so each enabled one is added to
+  the existing **start-with set** (the F-045 mechanism: its vacated slot is filled 1:1 with junk, and
+  it is collected into every world before the fill so logic has it from sphere 0). The **ocarina** and
+  the **GS-token count** are COUNT-based instead (the remove-all set would over-remove): a per-world
+  counter in the pool loop junks the first N matching items and N copies are appended to `startWithList`
+  so logic collects them. Ocarina: *Fairy* removes one `RG_PROGRESSIVE_OCARINA` (the second is still
+  findable), *Ocarina of Time* both. **GS tokens (only under tokensanity):** with Token Shuffle on,
+  each shuffled GS location contributes an `RG_GOLD_SKULLTULA_TOKEN` to the pool, so starting with N
+  removes N of them (capped at the number of shuffled GS locations) — leaving the rest to find — and
+  seeds N into every world so the token-gated Skulltula House rewards (`GoldSkulltulasCount`) still
+  assume them. Without this the seed still shipped all 100 tokens (a playtest-caught bug); e.g. start
+  82 in tokensanity-All now ships 18 GS tokens + 82 junk per world, total 200→36.
+- **Engine (grant-only).** Deku Shield / stick-nut ammo / magic beans / Starting Hearts make no pool
+  edit, and the GS-token count makes none when tokensanity is Off (the GS give tokens in-world). They
+  are honored so the effective value ships to the client, and — for the two the engine's LOGIC reads —
+  so its reachability stays in lockstep with the client: `RSK_STARTING_HEARTS` sets `BaseHearts`
+  (`Logic::EffectiveHealth`; more hearts is strictly more lenient, never a stricter gate) and
+  `RSK_STARTING_BEANS` feeds the bean-plot access rule (only with Skip Planting Beans, which the curated
+  UI doesn't offer). The rest are inert for placement.
+- **Client.** The shared save-init path `Randomizer_MultiShipApplyStartState` (guarded once by the
+  persisted start-state marker) gains an F-048 block mirroring the vanilla `SetStartingItems` + the
+  beans block of `Randomizer_InitSaveFile` (neither runs for a `QUEST_MULTISHIP` file). No parallel
+  grant path is added; the settings are copied into the live Context by
+  `MultiShip_CopyHonoredSettingsToContext` first (an unpopulated Context reads 0 == none/off, so the
+  copy is required). **Master Sword** may be granted by BOTH the F-044 adult-start block and this F-048
+  block, so the F-048 grant is guarded on `CHECK_OWNED_EQUIP` to fire at most once; **Zelda's Lullaby**
+  is shared with Skip Child Zelda but `Item_Give` of a song is an idempotent flag set, so no double.
+- **Determinism / beatability.** Smoke-verified: a started sword/song is absent from the placement
+  table yet the seed stays jointly beatable (the strongest case — starting all twelve songs empties
+  the song pool and still solves, proving the grant seeds logic); the ocarina removes exactly one/both
+  copies; under tokensanity-All starting 82 GS tokens drops the placed tokens 200→36 (18 per world) and
+  stays beatable, while tokensanity-Off keeps the count a pure quantity (no GS tokens pooled); grant-only
+  settings ship verbatim and leave the pool set intact (Deku Shield's chests keep shuffling);
+  everything-on is deterministic.
 
 ## Smoke test
 

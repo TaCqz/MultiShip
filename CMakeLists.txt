@@ -201,6 +201,15 @@ add_executable(MultiShipIceTrapsSmoke src/rando/_test/smoke_ice_traps.cpp)
 target_link_libraries(MultiShipIceTrapsSmoke PRIVATE multiship_rando)
 add_test(NAME ice_traps_smoke COMMAND MultiShipIceTrapsSmoke)
 
+# F-048 smoke test: Tab 5 "Starting Items". Pool-affecting start items (swords, ocarina, songs) are
+# removed from the pool + seeded into logic (available from sphere 0) so the seed stays jointly
+# beatable with them never placed; the ocarina removes one copy for Fairy / both for Ocarina of Time;
+# grant-only quantities (Deku Shield / sticks / nuts / beans, hearts, GS tokens) ship verbatim and
+# leave the pool set intact (Deku Shield's chests keep shuffling). Everything-on stays deterministic.
+add_executable(MultiShipStartingItemsSmoke src/rando/_test/smoke_starting_items.cpp)
+target_link_libraries(MultiShipStartingItemsSmoke PRIVATE multiship_rando)
+add_test(NAME starting_items_smoke COMMAND MultiShipStartingItemsSmoke)
+
 # ------------------------------------------------------------------------------
 # Desktop GUI server (optional) — Dear ImGui (pinned) + SDL2 / SDL_Renderer
 # backends, built as a static lib. Skipped entirely when MULTISHIP_BUILD_GUI=OFF,

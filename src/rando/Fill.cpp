@@ -636,6 +636,9 @@ Result Generate(uint64_t seed, int numWorlds, const std::vector<SettingOverride>
         const auto& opts = ctx->GetAllOptions();
         res.settings.assign(opts.begin(), opts.end());
     }
+    // Expose the per-world start-of-fill grant so the F-053 hint generator can replay the
+    // seed's true reachability (these items are held from sphere 0 but never placed).
+    res.startWith = startWithList;
 
     // F-046 Pass 3: assign a deterministic price to every shuffled shop slot BEFORE the fill
     // runs, so the affordability gate (a shop rule's GetCheckPrice() <= GetWalletCapacity())

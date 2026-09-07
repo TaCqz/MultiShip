@@ -83,6 +83,19 @@ static void SerializeSeed(std::ostream& o, const SeedData& data) {
         wr<uint16_t>(o, sp.check);
         wr<uint16_t>(o, sp.price);
     }
+
+    wr<uint16_t>(o, (uint16_t)data.gossipHints.size());  // v5+
+    for (const auto& gh : data.gossipHints) {
+        wr<uint8_t>(o, gh.stoneWorld);
+        wr<uint16_t>(o, (uint16_t)gh.stone);
+        wr<uint8_t>(o, gh.type);
+        wr<uint16_t>(o, (uint16_t)gh.area);
+        wr<uint16_t>(o, (uint16_t)gh.check);
+        wr<uint16_t>(o, (uint16_t)gh.item);
+        wr<uint8_t>(o, gh.world);
+        wr<uint8_t>(o, gh.itemWorld);
+        wr<uint16_t>(o, gh.arg);
+    }
 }
 
 bool WriteMultiship(const std::string& path, const SeedData& data, std::string& err) {
@@ -157,6 +170,25 @@ bool ReadMultiship(const std::string& path, SeedData& out, std::string& err) {
             out.shopPrices.push_back(sp);
         }
     }
+
+    out.gossipHints.clear();
+    if (out.version >= 5) {  // v4 and earlier carried no gossip hints -> table stays empty
+        uint16_t nHints = rd<uint16_t>(i);
+        out.gossipHints.reserve(nHints);
+        for (uint16_t h = 0; h < nHints; ++h) {
+            GossipHint gh;
+            gh.stoneWorld = rd<uint8_t>(i);
+            gh.stone = (RandomizerCheck)rd<uint16_t>(i);
+            gh.type = rd<uint8_t>(i);
+            gh.area = (RandomizerCheckArea)rd<uint16_t>(i);
+            gh.check = (RandomizerCheck)rd<uint16_t>(i);
+            gh.item = (RandomizerGet)rd<uint16_t>(i);
+            gh.world = rd<uint8_t>(i);
+            gh.itemWorld = rd<uint8_t>(i);
+            gh.arg = rd<uint16_t>(i);
+            out.gossipHints.push_back(gh);
+        }
+    }
     if (!i) { err = "read error / truncated"; return false; }
     return true;
 }
@@ -199,6 +231,34 @@ bool WriteSpoiler(const std::string& path, const SeedData& data, std::string& er
             auto pit = priceOf.find((int)pl.loc);
             if (pit != priceOf.end()) o << " [" << pit->second << " rupees]";
             o << "\n";
+        }
+    }
+
+    if (!data.gossipHints.empty()) {
+        static const char* kTypeName[] = { "JUNK", "WOTH", "FOOLISH", "ITEM", "ITEM_AREA", "TRIAL" };
+        o << "\nGossip Stone Hints:\n\n";
+        for (int w = 0; w < (int)data.players.size(); ++w) {
+            for (const auto& gh : data.gossipHints) {
+                if (gh.stoneWorld != w) continue;
+                const char* sn = locName.count((int)gh.stone) ? locName[(int)gh.stone] : "?";
+                const char* tn = gh.type < 6 ? kTypeName[gh.type] : "?";
+                o << sn << " (" << pname(w) << "): " << tn << " ";
+                if (gh.type == GHT_WOTH || gh.type == GHT_FOOLISH)
+                    o << "area#" << (int)gh.area << " (" << pname(gh.world) << ")";
+                else if (gh.type == GHT_ITEM) {
+                    const char* ln = locName.count((int)gh.check) ? locName[(int)gh.check] : "?";
+                    const char* in = itemName.count((int)gh.item) ? itemName[(int)gh.item] : "?";
+                    o << ln << " (" << pname(gh.world) << ") -> " << in << " (" << pname(gh.itemWorld) << ")";
+                } else if (gh.type == GHT_ITEM_AREA) {
+                    const char* in = itemName.count((int)gh.item) ? itemName[(int)gh.item] : "?";
+                    o << in << " (" << pname(gh.itemWorld) << ") in area#" << (int)gh.area << " (" << pname(gh.world) << ")";
+                } else if (gh.type == GHT_TRIAL) {
+                    o << gh.arg << " trial(s) required";
+                } else {
+                    o << "#" << gh.arg;
+                }
+                o << "\n";
+            }
         }
     }
     if (!o) { err = "write error"; return false; }

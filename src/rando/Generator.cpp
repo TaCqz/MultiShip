@@ -2,6 +2,7 @@
 
 #include "rando/Context.h"   // `ctx` — read effective (normalized) settings back after Fill
 #include "rando/Fill.h"
+#include "rando/HintGen.h"   // F-053 gossip-stone hint generator
 #include "rando/MetaData.h"
 
 #include <algorithm>
@@ -190,6 +191,16 @@ std::vector<uint16_t> gHonoredSettings = {
     (uint16_t)RSK_STARTING_REQUIEM_OF_SPIRIT,
     (uint16_t)RSK_STARTING_NOCTURNE_OF_SHADOW,
     (uint16_t)RSK_STARTING_PRELUDE_OF_LIGHT,
+    // F-053 — Gossip Stone Hints. The three gossip settings do NOT branch placement (hints are
+    // derived from the finished seed, after the fill), but they must reach the engine's Context so
+    // the hint generator reads the chosen reveal condition / clarity / distribution, and ship as the
+    // effective value so the SoH client applies the same three settings. Honoring them is safe (no
+    // placement effect, like Full Wallets): the override sets ctx, HintGen reads ctx, the write-back
+    // ships the value verbatim. Reveal condition (Need Nothing / Stone of Agony / Mask of Truth) is a
+    // pure client gate; clarity is applied by the client at render time (it owns the text tables).
+    (uint16_t)RSK_GOSSIP_STONE_HINTS,
+    (uint16_t)RSK_HINT_CLARITY,
+    (uint16_t)RSK_HINT_DISTRIBUTION,
 };
 
 } // namespace
@@ -235,6 +246,7 @@ Output Generate(const Options& opts, const ProgressFn& progress) {
     out.beatable = r.beatable;
     out.attempts = r.attempts;
     out.crossWorld = r.crossWorld;
+    out.startWith = r.startWith;  // for the F-053 hint smoke's reachability re-check
 
     // 3. Assemble the contract. ownerWorld == the world that owns the item (Fill's
     //    itemWorld); the server routes it there, the client labels it by that player.
@@ -388,6 +400,16 @@ Output Generate(const Options& opts, const ProgressFn& progress) {
                     sd.placements.push_back({ L.rc, w, L.vanilla, w });  // un-shuffled slot -> vanilla
         }
     }
+
+    // 7. Gossip-stone hints (F-053). Runs LAST so it classifies the FINISHED seed (ice traps,
+    //    Link's Pocket reward, and shop backfill all present). Replays reachability over the final
+    //    placement to derive WOTH / foolish areas + item hints, then distributes them across each
+    //    world's gossip stones scaled by RSK_HINT_DISTRIBUTION. Deterministic in the seed; empty
+    //    when Gossip Stone Hints is No Hints. `r.startWith` seeds the replay with the items every
+    //    world holds from the start (so reachability matches what the player actually has).
+    if (progress) progress(0.995f, "Generating gossip-stone hints...");
+    sd.gossipHints = HintGen::Generate(opts.seed, numWorlds, sd.placements, r.startWith);
+    out.gossipHints = (int)sd.gossipHints.size();
 
     return out;
 }

@@ -88,6 +88,8 @@ file(GLOB MULTISHIP_RANDO_SOURCES CONFIGURE_DEPENDS
     src/rando/Fill.cpp
     src/rando/Generator.cpp
     src/rando/SeedFile.cpp
+    src/rando/HintData.cpp
+    src/rando/HintGen.cpp
     src/rando/location_access/*.cpp
     src/rando/location_access/*/*.cpp
 )
@@ -209,6 +211,15 @@ add_test(NAME ice_traps_smoke COMMAND MultiShipIceTrapsSmoke)
 add_executable(MultiShipStartingItemsSmoke src/rando/_test/smoke_starting_items.cpp)
 target_link_libraries(MultiShipStartingItemsSmoke PRIVATE multiship_rando)
 add_test(NAME starting_items_smoke COMMAND MultiShipStartingItemsSmoke)
+
+# F-053 smoke test: gossip-stone hints. No Hints => empty; the distribution tiers scale (Useless is
+# all junk; Balanced/Strong/Very Strong add WOTH/foolish/item hints and grow WOTH count); every
+# emitted WOTH area is genuinely required and every foolish area genuinely barren (re-verified
+# against the reachability replay); cross-world hints appear; the v5 seed round-trips and older
+# versions still load; generation is deterministic.
+add_executable(MultiShipHintsSmoke src/rando/_test/smoke_hints.cpp)
+target_link_libraries(MultiShipHintsSmoke PRIVATE multiship_rando)
+add_test(NAME hints_smoke COMMAND MultiShipHintsSmoke)
 
 # ------------------------------------------------------------------------------
 # Desktop GUI server (optional) — Dear ImGui (pinned) + SDL2 / SDL_Renderer

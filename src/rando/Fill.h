@@ -27,6 +27,11 @@ struct Result {
     int attempts = 0;            // fill attempts taken (retries on stranded progression)
     uint64_t seed = 0;
     std::vector<uint8_t> settings; // per-RSK option values generation ran under (RSK_MAX entries)
+    // Items every world holds from the start (Start-With dungeon items, Skip-Child-Zelda letter,
+    // F-048 starting equipment/songs, progressive-ocarina/GS-token counts). Not placed, so the
+    // hint generator (F-053) must seed them to replay the seed's real reachability. Same content
+    // + order as the per-world start grant the fill runs under.
+    std::vector<RandomizerGet> startWith;
     // F-046 Pass 3 shopsanity: (RandomizerCheck, price) for every shuffled shop slot the
     // fill ran under. Prices are per-check (world-agnostic) and drive the affordability
     // gate; shipped in the seed so the client shows + charges the same cost. Empty when

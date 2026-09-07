@@ -38,6 +38,10 @@ struct Output {
     int attempts = 0;          // fill attempts the engine took
     int crossWorld = 0;        // placements whose item is owned by the other world
     int iceTraps = 0;          // ice traps actually injected
+    int gossipHints = 0;       // gossip-stone hints generated (F-053; 0 when Gossip Stone Hints off)
+    // Items every world starts with (Fill::Result::startWith). Exposed so a hint smoke test can
+    // re-run the reachability replay (HintGen::GoalReachableWithoutArea) that classified the hints.
+    std::vector<RandomizerGet> startWith;
 };
 
 // Human-readable id derived deterministically from the numeric seed (e.g.

@@ -115,6 +115,14 @@ The allowlist is no longer empty. As of the per-setting phase it holds:
   `_REQUIEM_OF_SPIRIT`, `_NOCTURNE_OF_SHADOW`, `_PRELUDE_OF_LIGHT`). The last gameplay-affecting curated
   batch. Guarded by `smoke_starting_items`. (`RSK_LINKS_POCKET` + `RSK_LINKS_POCKET_REWARD` are fixed /
   hidden and owned by F-041 / F-049 — F-048 does not touch them.)
+- **F-053 — Gossip Stone Hints (3):** `RSK_GOSSIP_STONE_HINTS` (No Hints / Need Nothing / Stone of
+  Agony / Mask of Truth), `RSK_HINT_DISTRIBUTION` (Useless / Balanced / Strong / Very Strong) and
+  `RSK_HINT_CLARITY` (Obscure / Ambiguous / Clear). These do **not** branch placement — the hint
+  generator (`HintGen`, run last in `Generator::Generate`) derives hints from the FINISHED seed via
+  the reachability replay, and ships them in the v5 per-gossip-stone block. Honoring them just routes
+  the chosen values to `ctx` (so `HintGen` reads the reveal condition + distribution) and ships them
+  as effective (so the client applies the same three: the reveal gate + clarity are client-side).
+  Guarded by `smoke_hints`. See [`multiship-hints.md`](multiship-hints.md).
 
 F-045 notes (placement modes + the new pool work):
 

@@ -9,10 +9,11 @@ format change. The bytes shipped over the wire are produced by the SAME serializ
 writes the `.multiship` file (`SeedFile::SerializeToBytes`, sharing `SerializeSeed` with
 `WriteMultiship`), so **file == wire, byte for byte**.
 
-> **Schema version note.** The current schema is **v4** (F-046 Pass 3 added a shopsanity
-> shop-price table). This doc describes v4; the v3 layout it grew from is unchanged except
-> for the trailing price block. The client accepts v3 (empty price table) and v4; the wire
-> only ever emits the current version.
+> **Schema version note.** The current schema is **v5** (F-053 added a per-gossip-stone hint
+> table). This doc describes v5; earlier layouts are unchanged, each new version only appends a
+> trailing block (v4 = shopsanity prices, v5 = gossip hints). The client accepts v2–v5 (older
+> versions load with the newer trailing blocks empty); the wire only ever emits the current
+> version.
 
 ## Transport (unchanged)
 
@@ -58,7 +59,7 @@ world. It does **not** lock anything and does **not** carry the placements/setti
 ```json
 {
   "type": "multiworld_seed",
-  "version": 4,
+  "version": 5,
   "worldId": 0,
   "playerName": "Player 1",
   "data": "<base64 of the byte-identical SeedData>"
@@ -67,7 +68,7 @@ world. It does **not** lock anything and does **not** carry the placements/setti
 
 - `worldId` — the player's **0-based world index** (its position in the seed's player list).
   Convenience field; the same value is also derivable from the decoded blob.
-- `version` — mirrors `SeedFile::kVersion` (currently `4`). The decoded blob also carries it.
+- `version` — mirrors `SeedFile::kVersion` (currently `5`). The decoded blob also carries it.
 - `data` — base64. Decode → the exact `.multiship` bytes → deserialize per the layout below.
 
 On a granted request the server **locks** that player's world to the requesting connection.
@@ -167,7 +168,7 @@ arrive. A fresh save reports `receivedSeq: 0`, so it receives the full backlog.
   `Start`, or `SetSeed` loading a different seed). Locks do **not** survive a server restart
   — durable persistence is the later F-039.
 
-## Decoded SeedData (v4) — exact binary byte layout
+## Decoded SeedData (v5) — exact binary byte layout
 
 After base64-decoding `data`, the bytes are identical to the `.multiship` file. All integers
 are **little-endian** (native x86-64; the writer does a raw `memcpy`-style `ostream::write`).
@@ -177,7 +178,7 @@ A `str` is a **u8 length prefix** followed by exactly that many raw bytes (max 2
 offset (relative)            field
 -----------------------------------------------------------------------------
 +0   char[4]                 magic = "MSHP"
-+4   u32                     version = 4
++4   u32                     version = 5
 +8   u64                     seed            (numeric RNG seed)
 +16  str                     seedId          (u8 len + bytes; human-readable id)
      u8                      numWorlds
@@ -202,6 +203,20 @@ offset (relative)            field
          u16                 check           (RandomizerCheck enum value of a shuffled shop slot)
          u16                 price           (rupee cost of that slot)
      }
+
+     u16                     gossipHintCount (v5+; 0 when Gossip Stone Hints = No Hints)
+     gossipHintCount × {
+         u8                  stoneWorld      (which world's gossip-stone set this hint is on)
+         u16                 stone           (RandomizerCheck of the RC_*_GOSSIP_STONE)
+         u8                  type            (GossipHintType: 0 junk,1 WOTH,2 foolish,
+                                              3 item,4 item->area,5 trial)
+         u16                 area            (RandomizerCheckArea; WOTH / foolish / item->area)
+         u16                 check           (RandomizerCheck; item hint's location)
+         u16                 item            (RandomizerGet; item / item->area hint)
+         u8                  world           (world the area/location is in — owner-label ref)
+         u8                  itemWorld       (world that OWNS `item` — item / item->area)
+         u16                 arg             (junk text index 0..70 / required trial count)
+     }
 ```
 
 Notes for the client deserializer:
@@ -216,9 +231,25 @@ Notes for the client deserializer:
   every world) and only present for **shuffled** shop slots (shopsanity ≠ off). Apply each via
   `ItemLocation::SetCustomPrice(check, price)`; non-shuffled slots ship no price and keep their
   vanilla shop-item cost. The block is **absent** on a v3 blob — treat a missing table as empty.
-- The reader accepts `version` 2, 3, and 4: legacy `version == 2` (no `seedId`, a flat per-RSK
-  settings byte block that it skips) and `version == 3` (no shop-price block → empty table). The
-  **wire** only ever emits the current `version` (4).
+- **Gossip hints (v5+, F-053)** — one entry per hint-carrying gossip stone (each 14 bytes, in the
+  order above). Empty when Gossip Stone Hints = No Hints (⇒ vanilla gossip text). The client groups
+  them by `stoneWorld == myWorld`, maps each `stone` (RandomizerCheck) to its `RH_*_GOSSIP_STONE`
+  via `StaticData::gossipStoneCheckToHint`, and rebuilds a `Rando::Hint` for it (reusing the F-051
+  `MultiShip_BuildStaticHints` template plumbing) keyed by that slot. Only the fields relevant to
+  `type` are set (rest are defaults). Rendering per type:
+  - `1 WOTH` / `2 foolish` — area name = `rcAreaNames[area]` (RCAREA, matches the engine's grouping
+    exactly — the table is extracted from the client), inserted into the `RHT_WAY_OF_THE_HERO` /
+    `RHT_FOOLISH` template; owner-label (`Player N's <area>`) when `world != stoneWorld`.
+  - `3 item` — location `check` (world `world`) holds `item` (owned by `itemWorld`); render the
+    location's own hint text + the item name, F-037 owner-labelled when `itemWorld != stoneWorld`.
+  - `4 item->area` — `item` (owned by `itemWorld`) can be found in `area` (world `world`).
+  - `0 junk` — `RHT_JUNK01 + arg`. `5 trial` — `arg` = number of required Ganon's trials.
+  - The **reveal gate** (`RSK_GOSSIP_STONE_HINTS`: Need Nothing / Stone of Agony / Mask of Truth)
+    is applied client-side exactly like `BuildHintStoneMessage`; the block ships regardless of it.
+  The block is **absent** on a v4-or-earlier blob — treat a missing table as empty.
+- The reader accepts `version` 2–5: legacy `version == 2` (no `seedId`, a flat per-RSK settings
+  byte block it skips), `version == 3` (no shop-price + no gossip block → empty), `version == 4`
+  (no gossip block → empty). The **wire** only ever emits the current `version` (5).
 
 This layout is the single source of truth shared with `SeedFile.h` /
 `docs/multiship-generator-foundation.md`; if `SerializeSeed`/`kVersion` change, update all three.
